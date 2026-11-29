@@ -762,7 +762,11 @@ function New-EntraOpsReportingData {
     if ($results.Count -eq 0) {
         Write-Host "No EntraOps Reporting data was generated (all apps skipped)."
     } else {
-        Write-Host "Generated EntraOps Reporting data for: $(($results.App) -join ', ')."
+        # ReportFindings and Findings are finding data, not apps.
+        $GeneratedApps = @($results.App | Where-Object { $_ -notin 'ReportFindings', 'Findings' } | Select-Object -Unique)
+        $WithFindings = @($results.App | Where-Object { $_ -in 'ReportFindings', 'Findings' }).Count -gt 0
+        $GeneratedText = if ($GeneratedApps.Count) { "$($GeneratedApps -join ', ')$(if ($WithFindings) { ', and the findings' })" } else { 'the findings' }
+        Write-Host "Generated EntraOps Reporting data for: $GeneratedText."
         $ReportingPortal = Join-Path $EntraOpsRoot 'Reports/index.html'
         if (Test-Path -LiteralPath $ReportingPortal -PathType Leaf) { Write-Host "Open the reporting apps: $ReportingPortal" }
     }

@@ -1396,6 +1396,8 @@ function Update-EntraOpsPackExpiredAcceptance {
     $copy | Add-Member -NotePropertyName FailedCount -NotePropertyValue ([int]$Rule.FailedCount + $expired.Count) -Force
     $copy | Add-Member -NotePropertyName Status -NotePropertyValue 'Failed' -Force
     $copy | Add-Member -NotePropertyName Reason -NotePropertyValue $(if ("$($Rule.Reason)") { "$note $($Rule.Reason)" } else { $note }) -Force
+    # The notes of the rule, one entry each (findings.json of EntraOps 1.2.0 or later): the expired exceptions first.
+    if ($null -ne $Rule.PSObject.Properties['Notes'] -and @($Rule.Notes | Where-Object { "$_" }).Count -gt 0) { $copy | Add-Member -NotePropertyName Notes -NotePropertyValue @(@($note) + @($Rule.Notes | Where-Object { "$_" })) -Force }
     if ($null -eq $copy.PSObject.Properties['ReasonCode'] -or -not $copy.ReasonCode) { $copy | Add-Member -NotePropertyName ReasonCode -NotePropertyValue 'Note' -Force }
     $copy
 }
@@ -1550,8 +1552,13 @@ function Test-EntraOpsPackFinding {
     $reasonCode = if ($null -ne $rule.PSObject.Properties['ReasonCode'] -and $rule.ReasonCode) { [string]$rule.ReasonCode } else { $null }
     # The reason as the results show it: other rules it refers to are named by their Maester test.
     $ruleReason = ConvertTo-EntraOpsPackTestReference -Text ([string]$rule.Reason) -Rules @($findingSet.Rules) -RuleId $RuleId
-    # The note of a Failed or Passed rule: data it could not evaluate, or a hint how to fix the results.
-    $note = if ($ruleReason -and $rule.Status -in 'Failed', 'Passed') { "Note: $(ConvertTo-EntraOpsPackMarkdownCell $ruleReason)" } else { $null }
+    # The notes of a Failed or Passed rule (data it could not evaluate, or a hint how to fix the results): one note in
+    # a line, several as a list (Notes of findings.json, else its Reason).
+    $ruleNotes = @(if ($null -ne $rule.PSObject.Properties['Notes']) { @($rule.Notes) | Where-Object { "$_" } | ForEach-Object { ConvertTo-EntraOpsPackTestReference -Text ([string]$_) -Rules @($findingSet.Rules) -RuleId $RuleId } })
+    $note = if ($rule.Status -notin 'Failed', 'Passed') { $null }
+    elseif ($ruleNotes.Count -gt 1) { "Notes:`n`n$(@($ruleNotes | ForEach-Object { "- $(ConvertTo-EntraOpsPackMarkdownCell $_)" }) -join "`n")" }
+    elseif ($ruleReason) { "Note: $(ConvertTo-EntraOpsPackMarkdownCell $ruleReason)" }
+    else { $null }
     # The links of the results: to the EntraOps reports (when found) and to the Microsoft Entra admin center.
     $reportBase = [string]$findingSet.ReportBase
     $portalUrl = Get-EntraOpsPackPortalUrl
@@ -1567,7 +1574,11 @@ function Test-EntraOpsPackFinding {
     # GroupOriginUnknown and RemoteGroupMembersMissing are reported by EO.4010 and EO.4011 themselves, scoped to what each evaluates.
     $gapNotes = @(if (("$($rule.Status)" -in 'Passed', 'Failed' -or $reasonCode -eq 'Unclassified') -and $null -ne $findingSet.PSObject.Properties['DataGaps']) {
             @($findingSet.DataGaps) | Where-Object { $_ -and "$($_.Message)" -and @($_.RuleIds) -contains $RuleId -and "$($_.Code)" -notin 'GroupOriginUnknown', 'RemoteGroupMembersMissing' } |
-                ForEach-Object { "⚠️ $(ConvertTo-EntraOpsPackMarkdownCell "Data gap: $($_.Message)")" }
+                ForEach-Object {
+                    # Gaps of the object classification link to the documentation of the classification sources.
+                    $help = if ("$($_.Code)" -in 'ObjectTierCoverageLow', 'ObjectClassificationFileMissing') { ' [How to classify objects](https://www.entraops.com/docs/core/index.html#classification-sources)' } else { '' }
+                    "⚠️ $(ConvertTo-EntraOpsPackMarkdownCell "Data gap: $($_.Message)")$help"
+                }
         })
     $footer = (@($exclusionNote) + $gapNotes + @($findingsView, $reportsNote, "_$($source)_") | Where-Object { $_ }) -join "`n`n"
     # The settings EntraOps evaluated the rule with, and what its finding exceptions need.

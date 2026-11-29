@@ -60,6 +60,7 @@ function Disconnect-EntraOps {
     $__EntraOpsSession.Remove('ConfigFilePath')
     $__EntraOpsSession.Remove('SkippedConfigFilePath')
     if ($__EntraOpsSession.NonPimGroupIds) { $__EntraOpsSession.NonPimGroupIds.Clear() }
+    if ($__EntraOpsSession.WarningsOnce) { $__EntraOpsSession.WarningsOnce.Clear() }
     Reset-EntraOpsRetryStatistic
 
     # Remove the tenant-derived globals created by Connect-EntraOps so a later cmdlet cannot silently

@@ -10,7 +10,7 @@ Describe 'Access package assignment policy lookups of a reporting run' {
         InModuleScope EntraOps { $Script:EntraOpsReportingRunCache = $null }
         Mock -ModuleName EntraOps Invoke-EntraOpsMsGraphQuery {
             # Same shape as the error Invoke-EntraOpsMsGraphQuery -ThrowOnFailure throws for a non-retryable answer
-            $Status = switch -Wildcard ($Uri) { '*/deleted-*' { 404 } '*/broken-*' { 500 } default { 0 } }
+            $Status = switch -Wildcard ($Uri) { '*/deleted-*' { 404 } '*/forbidden-*' { 403 } '*/broken-*' { 500 } default { 0 } }
             if ($Status) {
                 $Exception = [System.InvalidOperationException]::new("Microsoft Graph query '$Uri' failed: HTTP $Status")
                 $Exception.Data['StatusCode'] = $Status
@@ -40,6 +40,37 @@ Describe 'Access package assignment policy lookups of a reporting run' {
         @($Warnings).Count | Should -Be 1
         "$($Warnings[0])" | Should -Match 'NotFound'
         "$($Warnings[0])" | Should -Match '\(2\): deleted-1, deleted-2\.'
+    }
+
+    It 'requests a Forbidden policy once per run and reports all Forbidden policies in one warning of their own' {
+        $Warnings = InModuleScope EntraOps {
+            $null = Start-EntraOpsReportingRunCache -Force
+            foreach ($Generator in 1..2) {
+                foreach ($PolicyId in 'policy-1', 'forbidden-2', 'deleted-1', 'forbidden-1') {
+                    $Policy = Get-EntraOpsAccessPackageAssignmentPolicyForReport -PolicyId $PolicyId
+                    if ($PolicyId -eq 'policy-1') { $Policy.id | Should -Be $PolicyId } else { $Policy | Should -BeNullOrEmpty }
+                }
+            }
+            Complete-EntraOpsReportingRunCache -WarningVariable Warnings -WarningAction SilentlyContinue
+            $Warnings
+        }
+
+        Should -Invoke -ModuleName EntraOps Invoke-EntraOpsMsGraphQuery -Times 1 -Exactly -ParameterFilter { $Uri -like '*/forbidden-1' }
+        Should -Invoke -ModuleName EntraOps Invoke-EntraOpsMsGraphQuery -Times 1 -Exactly -ParameterFilter { $Uri -like '*/forbidden-2' }
+        Should -Invoke -ModuleName EntraOps Invoke-EntraOpsMsGraphQuery -ParameterFilter { $SuppressForbiddenWarning -and $SuppressNotFoundWarning }
+        @($Warnings).Count | Should -Be 2
+        $Forbidden = @($Warnings | Where-Object { "$_" -match 'Forbidden' })
+        $Forbidden.Count | Should -Be 1
+        "$($Forbidden[0])" | Should -Match 'exist but that your account may not read'
+        "$($Forbidden[0])" | Should -Match '\(2\): forbidden-1, forbidden-2\.'
+        "$($Forbidden[0])" | Should -Not -Match 'deleted-1'
+        @($Warnings | Where-Object { "$_" -match 'NotFound' -and "$_" -match 'deleted-1' }).Count | Should -Be 1
+    }
+
+    It 'throws a 403 to the caller when no run cache is active, so the caller still reports it' {
+        InModuleScope EntraOps {
+            { Get-EntraOpsAccessPackageAssignmentPolicyForReport -PolicyId 'forbidden-1' } | Should -Throw '*HTTP 403*'
+        }
     }
 
     It 'throws other errors to the caller and does not remember them' {

@@ -126,6 +126,9 @@ Describe 'PIM Request Flow role tiers and approvers' {
         # The rule names the group in its reason: nobody can approve through it.
         $script:ByKey.approverLowerTier.Reason | Should -BeLike "*The approver group 'Empty Approvers' of the role 'Approved Role' has no members, so nobody can approve through it.*"
         $script:ByKey.approverLowerTier.Reason | Should -Not -BeLike '*could not be resolved*'
+        # Each note is an entry of its own (Notes), and Reason joins them.
+        @($script:ByKey.approverLowerTier.Notes) | Should -Contain "The approver group 'Empty Approvers' of the role 'Approved Role' has no members, so nobody can approve through it."
+        $script:ByKey.approverLowerTier.Reason | Should -Be (@($script:ByKey.approverLowerTier.Notes) -join ' ')
     }
 
     It 'names the least protected member with the start of its object ID when another object has its name' {

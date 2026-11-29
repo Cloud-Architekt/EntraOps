@@ -143,6 +143,9 @@ function Get-EntraOpsFindingTenantGovernanceGap {
         Reads snapshotHealth of the Configuration Analyzer data (New-EntraOpsTenantGovernanceConfigurationAnalyzerData)
         and returns, for the resource types the finding rules read, one gap per code:
           * TenantGovernanceSnapshotOutdated: the snapshot is older than its maximum age (isStale).
+          * TenantGovernanceQuotaRisk: the snapshots of the schedule extract 80 % or more of the resources Microsoft
+            Graph extracts per tenant and month (quotaEstimate, Get-EntraOpsTenantGovernanceQuotaEstimate): later
+            snapshots of the month fail, so the rules evaluate an outdated configuration.
           * TenantGovernanceResourceTypeStale: resource types that could not be captured, so their files come from an
             earlier snapshot (PreservedStale).
           * TenantGovernanceResourceTypeIncomplete: resource types exported with errors (PublishedWithErrors), without
@@ -195,6 +198,17 @@ function Get-EntraOpsFindingTenantGovernanceGap {
             Message = "The Tenant Governance snapshot was captured$AgeText, more than its maximum age of $($Health['maxAgeHours']) hours: the rules evaluate the configuration at that time, not the current tenant. Take a new snapshot (Invoke-EntraOpsTenantGovernanceSnapshot) and generate the report data again."
             Count   = 1
             RuleIds = @(Get-TypeRuleId $Types)
+        }
+    }
+
+    $Quota = $Health['quotaEstimate']
+    if ($Quota -is [System.Collections.IDictionary] -and $Quota['atRisk'] -eq $true) {
+        $Invariant = [cultureinfo]::InvariantCulture
+        [pscustomobject][ordered]@{
+            Code    = 'TenantGovernanceQuotaRisk'
+            Message = "The last Tenant Governance snapshot extracted $(([double]$Quota['extractedResourceCount']).ToString('N0', $Invariant)) resources; at the schedule of SnapshotScheduledCron ('$($Quota['snapshotScheduledCron'])', about $($Quota['snapshotsPerMonth']) snapshots a month) that is about $(([double]$Quota['monthlyResourceCount']).ToString('N0', $Invariant)) of the $(([double]$Quota['monthlyQuota']).ToString('N0', $Invariant)) resources Microsoft Graph extracts per tenant and month. When the quota is used up, no snapshot is created until the next month, and the rules evaluate the configuration of the last one. Remove resource types with many resources from TenantGovernanceSnapshot.ResourcesToInclude, or take snapshots less often."
+            Count   = 1
+            RuleIds = @(Get-TypeRuleId @($TypeRules.Keys))
         }
     }
 

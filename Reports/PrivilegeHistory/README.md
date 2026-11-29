@@ -39,7 +39,7 @@ and the [Tier Breach Analyzer](../TierBreachAnalyzer/README.md).
   per instance ID), so the snapshot of today's export shows *no change*.
 - **Tier breaches** – the chart counts every role assignment above the object tier,
   including delegated permissions and Microsoft first-party apps. The finding
-  `EO.8002` (new tier breaches) follows the rules of `EO.1001`/`EO.1003` instead
+  `EO.8002` (new tier breaches) follows the rules of `EO.1001`/`EO.1002` instead
   (without delegated permissions and Microsoft apps, unclassified objects apart),
   so its numbers can be lower; the chart says so.
 - **Without git history** (`-HistorySource Folder`, or `Auto` outside a repository)

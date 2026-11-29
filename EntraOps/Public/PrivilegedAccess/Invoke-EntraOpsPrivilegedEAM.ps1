@@ -223,24 +223,42 @@ function Invoke-EntraOpsPrivilegedEAM {
             }
         }
 
-        # ── Banner ────────────────────────────────────────────────────────────────
-        Write-Host ""
-        Write-Host "═══════════════════════════════════════════════════════════════════════════════" -ForegroundColor Cyan
-        $RunMode = if ($HasConfiguration) { 'Configured Run' } else { 'Zero-Config Run' }
-        Write-Host "  Invoke-EntraOpsPrivilegedEAM  —  $RunMode" -ForegroundColor Cyan
-        if ($HasConfiguration) {
-            $ConfigSource = if ($ResolvedConfigPath) { $ResolvedConfigPath } else { 'In-memory session configuration (source file path unavailable)' }
-            Write-Host "  Config File  : $ConfigSource" -ForegroundColor Yellow
+        # Called by Invoke-EntraOpsAssessment: its progress area and checklist show the stages of this run (templates,
+        # Control Plane scope, analysis, second pass), so the banner, the numbered phases and the progress record of
+        # this cmdlet are left out. Set-EntraOpsAssessmentStep does nothing without an assessment.
+        $Tracked = $null -ne $script:EntraOpsAssessmentTracker
+        $WritePhase = {
+            param([int]$Number, [string]$Text, [int]$Percent)
+            if ($Tracked) {
+                Write-Host "    $Text" -ForegroundColor DarkCyan
+            } else {
+                Write-Progress -Activity $Activity -Status "Phase $Number/7: $Text" -PercentComplete $Percent
+                if ($Number -gt 1) { Write-Host "" }
+                Write-Host "  [$Number/7] $Text" -ForegroundColor Cyan
+            }
         }
-        Write-Host "  RBAC Systems : $($RbacSystems -join ', ')" -ForegroundColor Cyan
-        Write-Host "  CP Source    : $($PrivilegedObjectClassificationSource -join ', ')" -ForegroundColor Cyan
-        Write-Host "═══════════════════════════════════════════════════════════════════════════════" -ForegroundColor Cyan
-        Write-Host ""
+
+        # ── Banner ────────────────────────────────────────────────────────────────
+        $RunMode = if ($HasConfiguration) { 'Configured Run' } else { 'Zero-Config Run' }
+        if ($Tracked) {
+            Write-Host "  RBAC systems   : $($RbacSystems -join ', ')" -ForegroundColor Gray
+            Write-Host "  CP source      : $($PrivilegedObjectClassificationSource -join ', ')" -ForegroundColor Gray
+        } else {
+            Write-Host ""
+            Write-Host "═══════════════════════════════════════════════════════════════════════════════" -ForegroundColor Cyan
+            Write-Host "  Invoke-EntraOpsPrivilegedEAM  —  $RunMode" -ForegroundColor Cyan
+            if ($HasConfiguration) {
+                $ConfigSource = if ($ResolvedConfigPath) { $ResolvedConfigPath } else { 'In-memory session configuration (source file path unavailable)' }
+                Write-Host "  Config File  : $ConfigSource" -ForegroundColor Yellow
+            }
+            Write-Host "  RBAC Systems : $($RbacSystems -join ', ')" -ForegroundColor Cyan
+            Write-Host "  CP Source    : $($PrivilegedObjectClassificationSource -join ', ')" -ForegroundColor Cyan
+            Write-Host "═══════════════════════════════════════════════════════════════════════════════" -ForegroundColor Cyan
+            Write-Host ""
+        }
 
         # ── Phase 1: Validate authentication ─────────────────────────────────────
-        Write-Progress -Activity $Activity -Status "Phase 1/7: Validating authentication contexts..." -PercentComplete 2
-
-        Write-Host "  [1/7] Validating authentication contexts..." -ForegroundColor Cyan
+        & $WritePhase 1 'Validating authentication contexts...' 2
 
         $AzContext = Get-AzContext -ErrorAction SilentlyContinue
         if (-not $AzContext -or [string]::IsNullOrEmpty($AzContext.Tenant.Id)) {
@@ -257,10 +275,7 @@ function Invoke-EntraOpsPrivilegedEAM {
         Write-Host "       Status : OK" -ForegroundColor Green
 
         # ── Phase 2: Resolve tenant identity ─────────────────────────────────────
-        Write-Progress -Activity $Activity -Status "Phase 2/7: Resolving tenant identity..." -PercentComplete 8
-
-        Write-Host ""
-        Write-Host "  [2/7] Resolving tenant identity..." -ForegroundColor Cyan
+        & $WritePhase 2 'Resolving tenant identity...' 8
 
         $TenantId = $AzContext.Tenant.Id
         if ([string]::IsNullOrEmpty($TenantId)) {
@@ -313,10 +328,7 @@ function Invoke-EntraOpsPrivilegedEAM {
         Write-Host "       Status     : OK" -ForegroundColor Green
 
         # ── Phase 3: Initialise environment ──────────────────────────────────────
-        Write-Progress -Activity $Activity -Status "Phase 3/7: Initialising environment and global variables..." -PercentComplete 14
-
-        Write-Host ""
-        Write-Host "  [3/7] Initialising environment and global variables..." -ForegroundColor Cyan
+        & $WritePhase 3 'Initialising environment and global variables...' 14
 
         if ([string]::IsNullOrEmpty($EntraOpsBaseFolder)) {
             throw "EntraOpsBaseFolder is not set. Ensure the EntraOps module is properly imported."
@@ -477,11 +489,9 @@ function Invoke-EntraOpsPrivilegedEAM {
         Write-Host "       Status            : OK" -ForegroundColor Green
 
         # ── Phase 4: Download latest classification files ─────────────────────────
-        Write-Progress -Activity $Activity -Status "Phase 4/7: Preparing classification templates..." -PercentComplete 22
-
-        Write-Host ""
         $TemplateStatus = if ($ReuseExistingTemplates) { 'Reusing existing classification templates and downloading missing files' } else { 'Downloading latest classification templates' }
-        Write-Host "  [4/7] $TemplateStatus from AzurePrivilegedIAM..." -ForegroundColor Cyan
+        Set-EntraOpsAssessmentStep -Key RbacPrepare -Name $(if ($ReuseExistingTemplates) { 'Prepare the classification templates' } else { 'Download the latest classification templates' })
+        & $WritePhase 4 "$TemplateStatus from AzurePrivilegedIAM..." 22
 
         # Snapshot pre-existing templates so teardown can delete only what THIS run downloaded. The previous
         # "Classification_*.json" wildcard removed templates the user had downloaded or authored earlier.
@@ -508,14 +518,18 @@ function Invoke-EntraOpsPrivilegedEAM {
         Write-Host "       Status : Classification templates updated." -ForegroundColor Green
 
         # ── Phase 5: Update Control Plane scope ───────────────────────────────────
-        Write-Progress -Activity $Activity -Status "Phase 5/7: Updating Control Plane scope classification..." -PercentComplete 38
-
-        Write-Host ""
-        Write-Host "  [5/7] Updating Control Plane scope classification..." -ForegroundColor Cyan
-
         # Always refresh tenant classifications and scope reasoning for selected systems, even when
         # local templates are reused. This also reapplies current tenant role action overwrites.
         $EffectiveClassificationScope = @($ClassificationParameterScope | Where-Object { $_ -in $RbacSystems })
+        # A first run without an earlier export refines the scope with the export of this run (Phase 6).
+        $BootstrapScope = -not $HadExistingEamData -and -not $ReuseControlPlaneScope -and $EffectiveClassificationScope.Count -gt 0
+        Set-EntraOpsAssessmentStep -Key RbacPrepare -State Done
+        Set-EntraOpsAssessmentStep -Key ControlPlaneRescope -Hidden:(-not $BootstrapScope)
+        Set-EntraOpsAssessmentStep -Key RbacReanalyze -Hidden:(-not $BootstrapScope)
+        Set-EntraOpsAssessmentStep -Key ControlPlaneScope -State Running -Name $(if ($ReuseControlPlaneScope) {
+                "Reuse the Control Plane scope of $($EarlierScope.UpdatedAt.ToString('u'))"
+            } else { 'Collect the initial Control Plane scope' }) -Detail $(if ($EffectiveClassificationScope.Count -gt 0) { "scope: $($EffectiveClassificationScope -join ', ')" })
+        & $WritePhase 5 'Updating Control Plane scope classification...' 38
         $ScopeUpdateParameters = @{}
         if ($HasConfiguration) {
             foreach ($Name in @('AzureHighPrivilegedRoles', 'AzureHighPrivilegedScopes', 'ExposureCriticalityLevel', 'PrivilegedObjectIds', 'DeviceMgmtPrivilegedTierScope', 'EntraOpsScopes')) {
@@ -549,52 +563,60 @@ function Invoke-EntraOpsPrivilegedEAM {
         }
 
         Write-Host "       Status : Control Plane scope $(if ($ReuseControlPlaneScope) { 'reused' } else { 'updated' })." -ForegroundColor Green
+        Set-EntraOpsAssessmentStep -Key ControlPlaneScope -State Done -Detail $(if ($EffectiveClassificationScope.Count -eq 0) { 'no classification files to generate for the selected scope' } elseif ($ReuseControlPlaneScope) { "$($EarlierScope.AgeInHours) hour(s) old" } else { "scope: $($EffectiveClassificationScope -join ', ')" })
 
         # ── Phase 6: Save EAM JSON ────────────────────────────────────────────────
-        Write-Progress -Activity $Activity -Status "Phase 6/7: Running EntraOps classification and saving EAM JSON..." -PercentComplete 62
-
-        Write-Host ""
-        Write-Host "  [6/7] Running EntraOps classification and saving Privileged EAM JSON..." -ForegroundColor Cyan
+        Set-EntraOpsAssessmentStep -Key RbacAnalyze -State Running -Name "Analyze the RBAC systems ($($RbacSystems -join ', '))"
+        & $WritePhase 6 'Running EntraOps classification and saving Privileged EAM JSON...' 62
         Write-Host "       RbacSystems : $($RbacSystems -join ', ')" -ForegroundColor Gray
         Write-Host "       Output      : $ResolvedExportFolder" -ForegroundColor Gray
 
         Save-EntraOpsPrivilegedEAMJson -ExportFolder $ResolvedExportFolder -RbacSystems $RbacSystems
 
         Write-Host "       Status : EAM JSON saved." -ForegroundColor Green
+        Set-EntraOpsAssessmentStep -Key RbacAnalyze -State Done
 
-        if (-not $HadExistingEamData -and -not $ReuseControlPlaneScope -and $EffectiveClassificationScope.Count -gt 0) {
+        if ($BootstrapScope) {
             Write-Host ""
+            Set-EntraOpsAssessmentStep -Key ControlPlaneRescope -State Running -Detail 'first run: from the export of this run'
             Write-Host "       First-run bootstrap: refreshing Control Plane scope from the fresh EAM export..." -ForegroundColor Yellow
             # The API summary of the re-export counts this pass only
             Reset-EntraOpsRetryStatistic
             # Same source as the first pass: narrowing to 'EntraOps' here would drop live-source-only
             # objects (e.g. XSPM-critical assets without classified roles) from the Control Plane scope.
             Update-EntraOpsClassificationControlPlaneScope @ScopeUpdateParameters
+            Set-EntraOpsAssessmentStep -Key ControlPlaneRescope -State Done
+            Set-EntraOpsAssessmentStep -Key RbacReanalyze -State Running -Detail 'with the cached data of the first pass'
             # The Graph cache was populated moments ago by the first pass - only the classification
             # files changed, so the re-export can reuse it instead of re-collecting everything.
             Save-EntraOpsPrivilegedEAMJson -ExportFolder $ResolvedExportFolder -RbacSystems $RbacSystems -UseCache $true
+            Set-EntraOpsAssessmentStep -Key RbacReanalyze -State Done
             Write-Host "       Status : Scope reasoning and EAM JSON refreshed from first-run output." -ForegroundColor Green
         }
 
         # ── Summary ───────────────────────────────────────────────────────────────
-        Write-Progress -Activity $Activity -Status "Complete." -PercentComplete 100
-
         $OutputFiles = Get-ChildItem -Path $ResolvedExportFolder -Filter "*.json" -Recurse -ErrorAction SilentlyContinue
         $OutputCount = if ($OutputFiles) { @($OutputFiles).Count } else { 0 }
 
-        Write-Host ""
-        Write-Host "═══════════════════════════════════════════════════════════════════════════════" -ForegroundColor Green
-        Write-Host "  Invoke-EntraOpsPrivilegedEAM  —  Complete" -ForegroundColor Green
-        Write-Host "  Tenant     : $TenantName  ($TenantId)" -ForegroundColor White
-        Write-Host "  Output     : $ResolvedExportFolder" -ForegroundColor White
-        Write-Host "  JSON files : $OutputCount" -ForegroundColor White
-        Write-Host "═══════════════════════════════════════════════════════════════════════════════" -ForegroundColor Green
-        Write-Host ""
+        if ($Tracked) {
+            Write-Host "  Privileged EAM : $OutputCount JSON file(s) in $ResolvedExportFolder" -ForegroundColor Gray
+        } else {
+            Write-Progress -Activity $Activity -Status "Complete." -PercentComplete 100
 
-        Start-Sleep -Milliseconds 400
-        Write-Progress -Activity $Activity -Completed
+            Write-Host ""
+            Write-Host "═══════════════════════════════════════════════════════════════════════════════" -ForegroundColor Green
+            Write-Host "  Invoke-EntraOpsPrivilegedEAM  —  Complete" -ForegroundColor Green
+            Write-Host "  Tenant     : $TenantName  ($TenantId)" -ForegroundColor White
+            Write-Host "  Output     : $ResolvedExportFolder" -ForegroundColor White
+            Write-Host "  JSON files : $OutputCount" -ForegroundColor White
+            Write-Host "═══════════════════════════════════════════════════════════════════════════════" -ForegroundColor Green
+            Write-Host ""
+
+            Start-Sleep -Milliseconds 400
+            Write-Progress -Activity $Activity -Completed
+        }
     } catch {
-        Write-Progress -Activity $Activity -Completed
+        if (-not $Tracked) { Write-Progress -Activity $Activity -Completed }
         Write-Host ""
         Write-Host "  [ERROR] Invoke-EntraOpsPrivilegedEAM failed at:" -ForegroundColor Red
         Write-Host "  $($_.InvocationInfo.PositionMessage)" -ForegroundColor DarkRed
@@ -605,15 +627,18 @@ function Invoke-EntraOpsPrivilegedEAM {
         # ── Always: remove classification artefacts and disconnect ────────────────
         # Null-guards protect against early failures before path variables were set.
         # The header says what happens: -KeepClassificationFiles and -KeepConnection skip these steps.
+        # Invoke-EntraOpsAssessment keeps both (its own cleanup and disconnect follow): nothing happens here, and the
+        # parameters it passes are not the user's, so the teardown lines are left out.
+        $QuietTeardown = $Tracked -and $KeepClassificationFiles -and $KeepConnection
         $TeardownText = switch ("$([bool]$KeepClassificationFiles)/$([bool]$KeepConnection)") {
             'False/False' { 'Removing classification artefacts and disconnecting...' }
             'False/True' { 'Removing classification artefacts...' }
             'True/False' { 'Disconnecting...' }
             default { 'Keeping the classification files and the connection.' }
         }
-        Write-Host "  [Teardown] $TeardownText" -ForegroundColor Cyan
+        if (-not $QuietTeardown) { Write-Host "  [Teardown] $TeardownText" -ForegroundColor Cyan }
 
-        if ($KeepClassificationFiles) {
+        if ($KeepClassificationFiles -and -not $QuietTeardown) {
             Write-Host "       Kept    : classification files in $ClassificationRoot (-KeepClassificationFiles)" -ForegroundColor DarkGray
         }
 
@@ -675,7 +700,7 @@ function Invoke-EntraOpsPrivilegedEAM {
 
         # Clear EntraOps cache and disconnect from Azure / Microsoft Graph
         if ($KeepConnection) {
-            Write-Host "       Status : Session kept connected (-KeepConnection)." -ForegroundColor Green
+            if (-not $QuietTeardown) { Write-Host "       Status : Session kept connected (-KeepConnection)." -ForegroundColor Green }
         } else {
             try {
                 Disconnect-EntraOps -ClearEntraOpsCache All -ErrorAction SilentlyContinue

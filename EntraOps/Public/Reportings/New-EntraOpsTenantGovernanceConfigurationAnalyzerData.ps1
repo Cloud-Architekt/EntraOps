@@ -324,7 +324,10 @@ function New-EntraOpsTenantGovernanceConfigurationAnalyzerData {
     }
     if (-not $IsCompleteSnapshot) {
         $StaleTypes = @($SnapshotManifest.StaleResourceTypes | Where-Object { $_ })
-        $TypesWithErrors = @($SnapshotManifest.PublishedWithErrorsResourceTypes | Where-Object { $_ })
+        # Known limitations need no action: listed apart from the export errors.
+        $KnownLimitationTypes = @($SnapshotManifest.KnownLimitationResourceTypes | Where-Object { $_ })
+        $TypesWithErrors = @($SnapshotManifest.PublishedWithErrorsResourceTypes | Where-Object { $_ -and $KnownLimitationTypes -notcontains $_ })
+        $KnownLimitationTypes = @($SnapshotManifest.PublishedWithErrorsResourceTypes | Where-Object { $_ -and $KnownLimitationTypes -contains $_ })
         $PartialDetails = @(
             if ($StaleTypes.Count) { "stale resource types (kept from the previous snapshot): $($StaleTypes -join ', ')" }
             if ($TypesWithErrors.Count) {
@@ -332,8 +335,11 @@ function New-EntraOpsTenantGovernanceConfigurationAnalyzerData {
                 $RetainedNote = if ($RetainedTotal -gt 0) { 'resources that could not be exported are kept from the previous snapshot' } else { 'references that could not be resolved are missing in the exported resources' }
                 "resource types with per-resource export errors ($RetainedNote): $($TypesWithErrors -join ', ')"
             }
+            if ($KnownLimitationTypes.Count) { "resource types with a known limitation of the snapshot export (the resources are exported, no action needed): $($KnownLimitationTypes -join ', ')" }
         )
-        Write-Warning "Generating Configuration Analyzer data from a partial Tenant Governance snapshot$(if ($PartialDetails.Count) { ". $($PartialDetails -join '; ')" } else { ' (Microsoft Graph reported errors without resource types)' })."
+        $PartialText = $PartialDetails -join '; '
+        if ($PartialText) { $PartialText = $PartialText.Substring(0, 1).ToUpperInvariant() + $PartialText.Substring(1) }
+        Write-Warning "Generating Configuration Analyzer data from a partial Tenant Governance snapshot$(if ($PartialText) { ". $PartialText" } else { ' (Microsoft Graph reported errors without resource types)' })."
     }
     # Same parser as the pre-check in Invoke-EntraOpsReportingGeneration, so both agree on the snapshot age.
     $SnapshotAge = Get-EntraOpsTenantGovernanceSnapshotAge -ManifestPath $ManifestPath
@@ -700,7 +706,7 @@ function New-EntraOpsTenantGovernanceConfigurationAnalyzerData {
             $OwnsReportingRunCache = Start-EntraOpsReportingRunCache
             foreach ($PolicyId in $AssignmentPolicyIds) {
                 try {
-                    # $null for a deleted policy, which is reported once per run by Complete-EntraOpsReportingRunCache
+                    # $null for a deleted or Forbidden policy, reported once per run by Complete-EntraOpsReportingRunCache
                     $Policy = Get-EntraOpsAccessPackageAssignmentPolicyForReport -PolicyId $PolicyId
                     if ($null -eq $Policy) { continue }
                     $PolicyGroupIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
@@ -779,6 +785,18 @@ function New-EntraOpsTenantGovernanceConfigurationAnalyzerData {
         ageHours                = [math]::Round($SnapshotAgeHours, 1)
         maxAgeHours             = $MaxSnapshotAgeHours
         staleResourceTypes      = @($SnapshotManifest.StaleResourceTypes | Where-Object { $_ } | ForEach-Object { "$_" })
+        # The share of the monthly UTCM quota the snapshots of the schedule use (QuotaEstimate of the manifest of
+        # EntraOps 1.2.0 or later); the findings name a risk to use it up as a data gap (TenantGovernanceQuotaRisk).
+        quotaEstimate           = if ($null -ne $SnapshotManifest.PSObject.Properties['QuotaEstimate'] -and $null -ne $SnapshotManifest.QuotaEstimate) {
+            [ordered]@{
+                extractedResourceCount = [int]$SnapshotManifest.QuotaEstimate.ExtractedResourceCount
+                snapshotScheduledCron  = "$($SnapshotManifest.QuotaEstimate.SnapshotScheduledCron)"
+                snapshotsPerMonth      = [double]$SnapshotManifest.QuotaEstimate.SnapshotsPerMonth
+                monthlyResourceCount   = [int]$SnapshotManifest.QuotaEstimate.MonthlyResourceCount
+                monthlyQuota           = [int]$SnapshotManifest.QuotaEstimate.MonthlyQuota
+                atRisk                 = $SnapshotManifest.QuotaEstimate.AtRisk -eq $true
+            }
+        } else { $null }
         resourceTypeStates      = @($SnapshotManifest.ResourceTypeStates | ForEach-Object {
                 [ordered]@{
                     resourceType          = "$($_.ResourceType)"

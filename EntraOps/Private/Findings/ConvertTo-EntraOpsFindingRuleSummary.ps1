@@ -33,11 +33,14 @@ function ConvertTo-EntraOpsFindingRuleSummary {
             categoryNumber        = $RuleResult.CategoryNumber
             severity              = $RuleResult.Severity
             reportSeverity        = $RuleResult.ReportSeverity
+            # The rule asks for a review of its results: the reports show a failed result as Investigate.
+            investigate           = $(if ($null -ne $RuleResult.PSObject.Properties['Investigate']) { [bool]$RuleResult.Investigate } else { $false })
             maesterTestId         = $RuleResult.MaesterTestId
             references            = @(@($RuleResult.References) | Where-Object { $_ } | ForEach-Object { [ordered]@{ title = $_.Title; url = $_.Url; type = $_.Type } })
             status                = $RuleResult.Status
             reason                = $RuleResult.Reason
             reasonCode            = $(if ($null -ne $RuleResult.PSObject.Properties['ReasonCode']) { $RuleResult.ReasonCode } else { $null })
+            notes                 = @(if ($null -ne $RuleResult.PSObject.Properties['Notes']) { @($RuleResult.Notes) | Where-Object { $_ } })
             evaluatedCount        = $RuleResult.EvaluatedCount
             failedCount           = $RuleResult.FailedCount
             acceptedCount         = [int]$RuleResult.AcceptedCount

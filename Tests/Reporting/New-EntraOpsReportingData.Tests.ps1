@@ -89,6 +89,12 @@ Describe 'New-EntraOpsReportingData content preflight' {
         }
     }
 
+    It 'names the generated apps and the findings, not the finding data as apps' {
+        New-EntraOpsReportingData @script:Parameters -InstallMissingReportingFolder
+
+        Should -Invoke -ModuleName EntraOps Write-Host -Times 1 -Exactly -ParameterFilter { "$Object" -eq 'Generated EntraOps Reporting data for: TierBreachAnalyzer, EamDashboard, PrivilegedAssets, AccessPathMap, and the findings.' }
+    }
+
     It 'does not save the finding results with SkipFindings' {
         New-EntraOpsReportingData @script:Parameters -InstallMissingReportingFolder -SkipFindings
 

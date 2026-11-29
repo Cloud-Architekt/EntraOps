@@ -10,11 +10,11 @@ function Invoke-EntraOpsPrivilegeHistoryFindingRule {
             (same object and role assignment instance ID, or role assignment ID for snapshots without instance ID).
             A reclassified role (its assignment gets a new instance ID) counts as new access.
           * tierBreachIncrease (EO.8002): every tier breach of the newest snapshot is an evaluated instance, and
-            every breach the previous snapshot does not have fails. A tier breach follows EO.1001 and EO.1003: a role
+            every breach the previous snapshot does not have fails. A tier breach follows EO.1001 and EO.1002: a role
             assignment of a user or service principal classified at a more privileged admin tier level than the
             object (Management and Workload Plane are both Tier 1), without delegated permissions, without
             Microsoft first-party service principals and without PIM activations (the eligible assignment is the breach). New breaches of unclassified objects (counted as User
-            Access) are counted apart (UnclassifiedCount), like EO.1003. The Privilege History chart still counts
+            Access) are counted apart (UnclassifiedCount), like EO.1002. The Privilege History chart still counts
             every breach (totals.tierBreaches), so its number can be higher.
           * newDelegatedPrivilegedPermission (EO.8003): every delegated permission classified Control or Management
             Plane of the newest snapshot is an evaluated instance; it fails when the previous snapshot does not have
@@ -92,7 +92,7 @@ function Invoke-EntraOpsPrivilegeHistoryFindingRule {
             @(@($_.Assignment['classification']) | Where-Object { $_ -is [System.Collections.IDictionary] -and $_['adminTierLevelName'] -ceq 'ControlPlane' }).Count
         }
     }
-    # Tier breaches of a snapshot like EO.1001 and EO.1003: a role assignment of a user or service principal
+    # Tier breaches of a snapshot like EO.1001 and EO.1002: a role assignment of a user or service principal
     # whose classification is of a more privileged admin tier level than the object, without delegated
     # permissions and Microsoft first-party service principals. One per assignment, with its most privileged tier.
     # A PIM activation is left out like in EO.8001: the export lists it next to its eligible assignment, which is
@@ -103,7 +103,7 @@ function Invoke-EntraOpsPrivilegeHistoryFindingRule {
             if ("$($Item.Assignment['pimAssignmentType'])" -eq 'Activated') { continue }
             if ("$($Object['objectType'])" -notin 'user', 'serviceprincipal' -or $Item.Delegated -or $Object['isMicrosoftFirstParty'] -eq $true -or -not $Item.Tier) { continue }
             $ObjectTier = if ($script:EntraOpsTierRank.ContainsKey("$($Object['objectAdminTierLevelName'])")) { "$($Object['objectAdminTierLevelName'])" } else { 'Unclassified' }
-            # An unclassified object is compared as User Access, like EO.1001 to EO.1003.
+            # An unclassified object is compared as User Access, like EO.1001 and EO.1002.
             if ((Get-EntraOpsAdminTierLevel $Item.Tier) -ge (Get-EntraOpsAdminTierLevel $ObjectTier)) { continue }
             $Classification = @(@($Item.Assignment['classification']) | Where-Object { $_ -is [System.Collections.IDictionary] })
             [pscustomobject]@{
@@ -184,7 +184,7 @@ function Invoke-EntraOpsPrivilegeHistoryFindingRule {
                 $ObjectLabel = if ($IsUnclassified) { 'Unclassified object (counted as User Access)' } else { "$(Get-Tier $Item.ObjectTier) object" }
                 [pscustomobject]@{
                     Failed             = $New
-                    # New breaches of unclassified objects are counted apart, like EO.1003: their tier is unknown.
+                    # New breaches of unclassified objects are counted apart, like EO.1002: their tier is unknown.
                     Unclassified       = $IsUnclassified
                     InstanceKey        = $Item.Key
                     ObjectId           = "$($Item.Object['objectId'])"

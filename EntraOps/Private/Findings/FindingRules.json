@@ -88,40 +88,6 @@
     },
     {
       "Id": "EO.1002",
-      "Key": "tierBreach",
-      "Area": "PrivilegedAssets",
-      "Title": "Object tier below role assignments",
-      "CheckTitle": "Privileged objects are classified at the tier of their role assignments.",
-      "Description": "A classified object holds role assignments of a more privileged tier than its own object tier, for example a Management Plane account with a Control Plane role. The object is protected for its own tier only, so whoever compromises it gets the access of the higher tier. Unclassified objects are reported by EO.2001. Management and Workload Plane are both Tier 1, so they are no breach of each other. The role assignments are compared without delegated permissions: the application acts within the rights of the signed-in user (EO.5005). Service principals of Microsoft first-party applications are reported as well: their tier is the classification of the tenant.",
-      "Remediation": "1. Open the object in Privileged Assets and review its role assignments of the higher tier.\n2. Remove the assignments that exceed the object tier, or move them to an account of the matching tier.\n3. If the access is intended, raise the object tier (custom security attribute, Object Classification File or Alternate Tier Level Attribute) and apply the protection of that tier.",
-      "Effort": "Medium",
-      "EffortDescription": "Either the assignments move to another account, or the object is reclassified and protected for the higher tier.",
-      "UserImpact": "Medium",
-      "UserImpactDescription": "Administrators may need a separate account of the higher tier for these tasks.",
-      "Severity": "High",
-      "Feature": "roles",
-      "ResourceType": "PrivilegedObject",
-      "Category": "TierBoundaries",
-      "References": [
-        {
-          "Title": "Enterprise access model",
-          "Url": "https://learn.microsoft.com/security/privileged-access-workstations/privileged-access-access-model",
-          "Type": "Learn"
-        },
-        {
-          "Title": "Custom security attributes in Microsoft Entra ID",
-          "Url": "https://learn.microsoft.com/entra/fundamentals/custom-security-attributes-overview",
-          "Type": "Learn"
-        },
-        {
-          "Title": "EntraOps classification and object tiers",
-          "Url": "https://www.entraops.com/docs/core/index.html",
-          "Type": "EntraOps"
-        }
-      ]
-    },
-    {
-      "Id": "EO.1003",
       "Key": "breach",
       "Area": "TierBreach",
       "Title": "Role assignment of a lower-tier object reaches a Management Plane service",
@@ -145,6 +111,40 @@
         {
           "Title": "Secure access practices for administrators in Microsoft Entra ID",
           "Url": "https://learn.microsoft.com/entra/identity/role-based-access-control/security-planning",
+          "Type": "Learn"
+        },
+        {
+          "Title": "EntraOps classification and object tiers",
+          "Url": "https://www.entraops.com/docs/core/index.html",
+          "Type": "EntraOps"
+        }
+      ]
+    },
+    {
+      "Id": "EO.1003",
+      "Key": "tierBreach",
+      "Area": "PrivilegedAssets",
+      "Title": "Object tier below role assignments",
+      "CheckTitle": "Privileged objects are classified at the tier of their role assignments.",
+      "Description": "A classified object holds role assignments of a more privileged tier than its own object tier, for example a Management Plane account with a Control Plane role. The object is protected for its own tier only, so whoever compromises it gets the access of the higher tier. Unclassified objects are reported by EO.2001. Management and Workload Plane are both Tier 1, so they are no breach of each other. The role assignments are compared without delegated permissions: the application acts within the rights of the signed-in user (EO.5005). Service principals of Microsoft first-party applications are reported as well: their tier is the classification of the tenant.",
+      "Remediation": "1. Open the object in Privileged Assets and review its role assignments of the higher tier.\n2. Remove the assignments that exceed the object tier, or move them to an account of the matching tier.\n3. If the access is intended, raise the object tier (custom security attribute, Object Classification File or Alternate Tier Level Attribute) and apply the protection of that tier.",
+      "Effort": "Medium",
+      "EffortDescription": "Either the assignments move to another account, or the object is reclassified and protected for the higher tier.",
+      "UserImpact": "Medium",
+      "UserImpactDescription": "Administrators may need a separate account of the higher tier for these tasks.",
+      "Severity": "High",
+      "Feature": "roles",
+      "ResourceType": "PrivilegedObject",
+      "Category": "TierBoundaries",
+      "References": [
+        {
+          "Title": "Enterprise access model",
+          "Url": "https://learn.microsoft.com/security/privileged-access-workstations/privileged-access-access-model",
+          "Type": "Learn"
+        },
+        {
+          "Title": "Custom security attributes in Microsoft Entra ID",
+          "Url": "https://learn.microsoft.com/entra/fundamentals/custom-security-attributes-overview",
           "Type": "Learn"
         },
         {
@@ -388,7 +388,7 @@
       "Area": "PrivilegedAssets",
       "Title": "Unclassified object",
       "CheckTitle": "Privileged objects are classified in a tier of the Enterprise Access Model.",
-      "Description": "The privileged object has no object tier: no custom security attribute, no entry in the Object Classification File and no Alternate Tier Level Attribute. The finding rules treat it like Tier 2 (User Access), so tier-based protection such as Conditional Access by tier, restricted management or PAW is not applied, and its Control Plane access is a tier breach (EO.1001), while the other tier checks (EO.1003, EO.8002) set it apart until it is classified. Service principals of Microsoft first-party applications are not reported: Microsoft operates them.",
+      "Description": "The privileged object has no object tier: no custom security attribute, no entry in the Object Classification File and no Alternate Tier Level Attribute. The finding rules treat it like Tier 2 (User Access), so tier-based protection such as Conditional Access by tier, restricted management or PAW is not applied, and its Control Plane access is a tier breach (EO.1001), while the other tier checks (EO.1002, EO.8002) set it apart until it is classified. Service principals of Microsoft first-party applications are not reported: Microsoft operates them.",
       "Remediation": "1. Decide the tier from the role assignments of the object (AssignmentTierName in the evidence).\n2. Set it with the custom security attributes (by default adminTierLevel and adminTierLevelName, both consistently; users and service principals have their own attribute set names in EntraOpsConfig.json), the Object Classification File (also for groups, which have no custom security attributes) or an Alternate Tier Level Attribute. Applications take the tier of their service principal. An object of another tenant (a group or member with access through Tenant Governance, a remote group) has no custom security attributes of this tenant: use the Object Classification File with its object ID.\n3. Apply the protection of that tier.",
       "Effort": "Low",
       "EffortDescription": "Setting the tier is metadata only; applying the tier's protection can take more effort.",
@@ -584,17 +584,17 @@
       "Id": "EO.3002",
       "Key": "permanentControlPlaneMembership",
       "Area": "PrivilegedEAM",
-      "Title": "Permanent membership in a Control Plane group",
-      "CheckTitle": "Memberships in groups with Control Plane access are eligible.",
-      "Description": "A user holds Control Plane access through a permanent (active) membership of a group whose role assignment is permanent as well, instead of an eligible membership in PIM for Groups or an eligible assignment of the group. The access is standing, and anyone who can manage the group's members can grant it. Permanent members of a group with an eligible role assignment are not reported: they have to activate the role. Neither are members of a group whose role assignment is delegated access of Tenant Governance: the managing tenant grants it, so it cannot be made eligible here. A permanent member of a group that is itself a permanent member of the group with the role assignment has standing access as well (Nested Permanent group member, Privileged EAM data of EntraOps 1.2.0 or later); time-bound and activated memberships are not standing.",
-      "Remediation": "1. Manage the group with PIM for Groups (Privileged Identity Management > Groups).\n2. Make the user an eligible member, or make the role assignment of the group eligible in PIM.\n3. Remove the active membership.",
+      "Title": "Group with permanent members and a permanent Control Plane role",
+      "CheckTitle": "Groups with a permanent Control Plane role have no permanent members.",
+      "Description": "A group holds a Control Plane role permanently and has permanent (active) user members, instead of an eligible role assignment of the group or eligible memberships in PIM for Groups. Its members have standing Control Plane access, and anyone who can manage the members of the group can grant it. Each result is one Control Plane role assignment of a group (at its scope), with its permanent members in the evidence (PermanentMembers): the standing access is removed at the group, for all of its members at once. Permanent members of a group with an eligible role assignment are not reported: they have to activate the role. Neither are groups whose role assignment is delegated access of Tenant Governance: the managing tenant grants it, so it cannot be made eligible here. A permanent member of a group that is itself a permanent member of the group with the role assignment has standing access as well (Nested Permanent group member, NestedThrough in the evidence; Privileged EAM data of EntraOps 1.2.0 or later); time-bound and activated memberships are not standing.",
+      "Remediation": "1. Open the group and its permanent members (PermanentMembers in the evidence).\n2. Make the role assignment of the group eligible in PIM, or manage the group with PIM for Groups (Privileged Identity Management > Groups) and make its members eligible.\n3. Remove the active memberships, including the memberships of nested groups.",
       "Effort": "Medium",
-      "EffortDescription": "The group needs PIM for Groups, and members move to eligible memberships.",
+      "EffortDescription": "The role assignment of the group becomes eligible, or the group needs PIM for Groups and its members move to eligible memberships.",
       "UserImpact": "Medium",
       "UserImpactDescription": "Members have to activate the membership before each use.",
       "Severity": "High",
       "Feature": "privileged-identity-management",
-      "ResourceType": "User",
+      "ResourceType": "Group",
       "Category": "JustInTimeAccess",
       "References": [
         {
@@ -2018,8 +2018,8 @@
       "Area": "PrivilegeHistory",
       "Title": "New tier breach since the previous snapshot",
       "CheckTitle": "No new tier breach since the previous snapshot.",
-      "Description": "The newest Privileged EAM snapshot of the Privilege History has a tier breach that the previous snapshot does not have: a user or service principal holds a role assignment classified at a more privileged tier than the object. Tier breaches follow EO.1001 and EO.1003: Management and Workload Plane are both Tier 1, delegated permissions (EO.8003) and service principals of Microsoft first-party applications are not counted, and new breaches of unclassified objects (counted as User Access) are counted apart instead of being reported, as their tier is unknown (classify them, EO.2001). PIM activations are not counted: they are temporary instances of eligible assignments (as in EO.8001). Every new breach fails, also when others were removed and the number did not increase. The Privilege History chart counts every tier breach, including delegated permissions and Microsoft applications, so its number can be higher. A new breach can also come from a reclassified object or role. Both snapshots need objects with the role type of their assignments (Privilege History data of EntraOps 1.2.0 or later).",
-      "Remediation": "1. Review the new tier breaches in the affected results, and in the Privilege History and Tier Breach Analyzer reports (EO.1001, EO.1003).\n2. Remove the role assignments that are not needed, or move them to an account of the matching tier.\n3. If the access is intended, reclassify the object to the tier of the role and protect it accordingly.",
+      "Description": "The newest Privileged EAM snapshot of the Privilege History has a tier breach that the previous snapshot does not have: a user or service principal holds a role assignment classified at a more privileged tier than the object. Tier breaches follow EO.1001 and EO.1002: Management and Workload Plane are both Tier 1, delegated permissions (EO.8003) and service principals of Microsoft first-party applications are not counted, and new breaches of unclassified objects (counted as User Access) are counted apart instead of being reported, as their tier is unknown (classify them, EO.2001). PIM activations are not counted: they are temporary instances of eligible assignments (as in EO.8001). Every new breach fails, also when others were removed and the number did not increase. The Privilege History chart counts every tier breach, including delegated permissions and Microsoft applications, so its number can be higher. A new breach can also come from a reclassified object or role. Both snapshots need objects with the role type of their assignments (Privilege History data of EntraOps 1.2.0 or later).",
+      "Remediation": "1. Review the new tier breaches in the affected results, and in the Privilege History and Tier Breach Analyzer reports (EO.1001, EO.1002).\n2. Remove the role assignments that are not needed, or move them to an account of the matching tier.\n3. If the access is intended, reclassify the object to the tier of the role and protect it accordingly.",
       "Effort": "Low",
       "EffortDescription": "A review of the change between two snapshots.",
       "UserImpact": "Low",

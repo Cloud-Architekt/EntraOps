@@ -51,17 +51,21 @@ panel, Escape closes it and returns the focus); Back closes them and restores th
 ### Findings (`index.html?view=findings`)
 
 The results of all EntraOps checks, with remediation action, effort and user impact for each finding: tiles and a bar with the number of failed,
-error, passed, skipped and excluded checks (failed checks by severity), filters by status, severity and
+to investigate, error, passed, skipped and excluded checks (failed checks by severity), filters by status, severity and
 category, and search by check, rule ID, Maester test ID or affected object. The checks are grouped by
 category (catalog title and order) with their status, severity, affected objects (the number of objects, and
 below it the number of results when an object has several - for example one per role assignment - and the
-evaluated instances) and source; the source column is hidden below 1280 px. The *Failed* tile counts checks by
+evaluated instances) and source; the source column is hidden below 1280 px. A failed check of a rule that asks for a
+review of its findings (`Investigate` in the rule catalog, for example custom roles with Control Plane permissions) shows
+the status *Investigate*, like the Investigate result of Maester: `findings.json` keeps its status `Failed` with
+`Investigate: true`. The *Failed* tile counts checks by
 the severity of the check, not affected objects.
 A category collapses to its status summary by its title (*Collapse all* / *Expand all* for all listed
 categories); the browser remembers collapsed categories. Checks without a result (*Error*: the evaluation failed, *Skipped*, *Excluded* or deprecated) show their
 reason under the title; skipped checks with nothing in scope say *Not applicable*, skipped checks without
-their data *Data missing* (`ReasonCode` of the saved result). A note of an evaluated check (its `Reason`, for
-example excluded groups that could not be resolved) shows under its title and in its panel. A check opens a
+their data *Data missing* (`ReasonCode` of the saved result). The notes of an evaluated check (`Notes`, for
+example excluded groups that could not be resolved, one entry per policy or role) are counted under its title
+(*ⓘ 2 notes*, the notes as tooltip) and listed in its panel; results without `Notes` show their `Reason` as one note. A check opens a
 panel with the affected objects, results and evaluated instances, its description, remediation, implementation
 effort and user impact, resources (Microsoft Learn, Microsoft Graph and EntraOps documentation of the rule),
 settings, the reason when it was not evaluated, links to the source report and the Maester test, and the
@@ -72,7 +76,7 @@ first message and expands to the results. Each result has its details and the ev
 object IDs with their name; fields that repeat others are left out and internal IDs and hashes are under
 *Technical details*). The search of the panel filters the results. Objects of the inventory open their side
 panel. Checks that
-don't report unclassified objects (`EO.1003`) show their number as *+N unclassified* and in an info bar of
+don't report unclassified objects (`EO.1002`) show their number as *+N unclassified* and in an info bar of
 the panel, which lists them on request (*Show unclassified objects in the list*). Each affected
 object links to the report that shows it, opened at that object: the PIM role setting in PIM Request Flow,
 the assignment policy in Access Package Flow, the policy in Conditional Access Analysis, the tier breach path

@@ -213,7 +213,7 @@ function New-EntraOpsPrivilegedAssetsFindingContext {
         # highestTierName: the most privileged tier of all role assignments (the tier of the role assignments the
         # report shows). highestAccessTierName: the same without delegated permissions - the access of the object
         # itself, which the finding rules compare with its tier: a delegated permission acts within the rights of the
-        # signed-in user, not with the access of the application (like the tier breach rules, EO.1001 and EO.1003).
+        # signed-in user, not with the access of the application (like the tier breach rules, EO.1001 and EO.1002).
         $Summary = [ordered]@{ total = $Object.assignments.Count; eligible = 0; active = 0; byTier = [ordered]@{}; bySystem = [ordered]@{}; highestTierName = 'Unclassified'; highestAccessTierName = 'Unclassified' }
         foreach ($TierName in $script:EntraOpsTierName) { $Summary.byTier[$TierName] = 0 }
         foreach ($Assignment in $Object.assignments) {

@@ -86,6 +86,13 @@
     PendingJobMaxAgeInHours. Collect is a successful no-op when no job is pending, which makes scheduled
     collection retries safe after an earlier retry succeeds.
 
+.PARAMETER SnapshotJobId
+    Collects this existing snapshot job of the tenant instead of the pending job of the export folder, for
+    example a job started by a pipeline, on another computer or in another working folder. Implies -Operation
+    Collect. A job that is not complete yet becomes the pending job, so later runs of -Operation Collect finish
+    it. Refused while another job is pending, and for a job older than the saved snapshot; the saved snapshot
+    itself is a successful no-op.
+
 .PARAMETER PendingJobMaxAgeInHours
     Maximum age (in hours, since the job was created) of a pending snapshot job that is still notStarted or
     running. An older job is released: it is deleted on the Microsoft Graph side (best effort), recorded as
@@ -130,6 +137,10 @@
     Save-EntraOpsTenantGovernanceSnapshotJson -Operation Collect
 
 .EXAMPLE
+    Collect a snapshot job that another run started (Get-EntraOpsTenantGovernanceSnapshotReport lists the recent jobs).
+    Save-EntraOpsTenantGovernanceSnapshotJson -SnapshotJobId 20d2409c-c6cc-4436-ab1b-058979dfc715
+
+.EXAMPLE
     Create a snapshot and wait for it during a manual run.
     Save-EntraOpsTenantGovernanceSnapshotJson -Operation RunAndWait -TimeoutInSeconds 3300
 #>
@@ -165,6 +176,10 @@ function Save-EntraOpsTenantGovernanceSnapshotJson {
         [Parameter(Mandatory = $false)]
         [ValidateRange(0, 8760)]
         [System.Int32]$PendingJobMaxAgeInHours = 24
+        ,
+        [Parameter(Mandatory = $false)]
+        [ValidatePattern('^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$')]
+        [System.String]$SnapshotJobId
     )
 
     $ErrorActionPreference = "Stop"
@@ -226,6 +241,53 @@ function Save-EntraOpsTenantGovernanceSnapshotJson {
             $PendingJob = Get-Content -Path $PendingJobFilePath -Raw | ConvertFrom-Json
         } catch {
             throw "Failed to read pending snapshot job state file $PendingJobFilePath. Refusing to create or collect a snapshot until the state is repaired. Error: $_"
+        }
+    }
+    #endregion
+
+    #region A given snapshot job is collected as the pending job
+    if ($SnapshotJobId) {
+        if ($PSBoundParameters.ContainsKey('Operation') -and $Operation -ne 'Collect') {
+            throw "-SnapshotJobId collects an existing snapshot job and can't be combined with -Operation $Operation."
+        }
+        $Operation = 'Collect'
+        if ($null -ne $PendingJob -and -not [string]::IsNullOrWhiteSpace([string]$PendingJob.SnapshotJobId) -and [string]$PendingJob.SnapshotJobId -ne $SnapshotJobId) {
+            throw "Snapshot job $($PendingJob.SnapshotJobId) is pending in $ExportFolder. Collect it first (Save-EntraOpsTenantGovernanceSnapshotJson -Operation Collect), then snapshot job $SnapshotJobId."
+        }
+        $SavedManifest = if (Test-Path -LiteralPath $SnapshotManifestFilePath -PathType Leaf) { try { Get-Content -LiteralPath $SnapshotManifestFilePath -Raw | ConvertFrom-Json } catch { $null } }
+        if ($null -ne $SavedManifest -and [string]$SavedManifest.SnapshotId -eq $SnapshotJobId) {
+            Write-Output "Snapshot job $SnapshotJobId is the saved snapshot in $ExportFolder. Nothing to collect."
+            return [PSCustomObject]@{ Operation = 'Collect'; Status = 'AlreadyCollected'; SnapshotJobId = $SnapshotJobId }
+        }
+        if ($null -eq $PendingJob) {
+            try {
+                $Job = Invoke-EntraOpsMsGraphQuery -Uri "/beta/admin/configurationManagement/configurationSnapshotJobs/$($SnapshotJobId)?`$select=id,displayName,status,resources,createdDateTime" -OutputType PSObject -DisableCache -ThrowOnFailure
+            } catch {
+                throw "Snapshot job $SnapshotJobId could not be read in Microsoft Graph: $($_.Exception.Message)"
+            }
+            if ($null -eq $Job -or [string]::IsNullOrWhiteSpace([string]$Job.id)) {
+                throw "Snapshot job $SnapshotJobId was not found in Microsoft Graph."
+            }
+            # Publishing an older job would replace newer resource files.
+            $ToDate = {
+                param($Value)
+                $Parsed = [datetimeoffset]::MinValue
+                if ($Value -is [datetime]) { [datetimeoffset]$Value.ToUniversalTime() }
+                elseif ([datetimeoffset]::TryParse([string]$Value, [cultureinfo]::InvariantCulture, [System.Globalization.DateTimeStyles]::AssumeUniversal, [ref]$Parsed)) { $Parsed }
+            }
+            $JobCreatedAt = & $ToDate $Job.createdDateTime
+            $SavedCapturedAt = if ($null -ne $SavedManifest) { & $ToDate $SavedManifest.CapturedDateTime }
+            if ($null -ne $JobCreatedAt -and $null -ne $SavedCapturedAt -and $JobCreatedAt -lt $SavedCapturedAt) {
+                throw "Snapshot job $SnapshotJobId was created at $($JobCreatedAt.ToString('u')), before the saved snapshot $($SavedManifest.SnapshotId) ($($SavedCapturedAt.ToString('u'))). An older snapshot is not collected."
+            }
+            # The job's own resource types, so types it didn't request aren't marked stale.
+            $PendingJob = [PSCustomObject]@{
+                SnapshotJobId       = [string]$Job.id
+                SnapshotDisplayName = [string]$Job.displayName
+                CreatedDateTime     = $Job.createdDateTime
+                ResourcesToInclude  = @($Job.resources | Where-Object { $_ })
+                LastKnownStatus     = [string]$Job.status
+            }
         }
     }
     #endregion
@@ -1060,8 +1122,24 @@ function Save-EntraOpsTenantGovernanceSnapshotJson {
         ErrorDetailsUnavailable          = $ParsedErrorDetails.Count -eq 0 -and $SnapshotJobStatus -eq 'partiallySuccessful'
         IsComplete                       = $ActionableErrorResourceTypes.Count -eq 0 -and ($SnapshotJobStatus -in @('completed', 'succeeded') -or ($SnapshotJobStatus -eq 'partiallySuccessful' -and $KnownLimitationResourceTypes.Count -gt 0))
     }
+    # The share of the monthly UTCM quota (20,000 extracted resources per tenant, across all snapshots) that the
+    # snapshots of the schedule use: the Configuration Analyzer data and the data gaps of the findings name it.
+    # The configuration is a parsed JSON object or a hashtable: read the setting like the Configuration Analyzer does.
+    $QuotaCron = if ($null -ne $TenantGovernanceConfig) { "$($TenantGovernanceConfig.SnapshotScheduledCron)" } else { '' }
+    $QuotaEstimate = Get-EntraOpsTenantGovernanceQuotaEstimate -ExtractedResourceCount ([int]$Snapshot.ResourceCount) -SnapshotScheduledCron $QuotaCron
+    $SnapshotManifest['QuotaEstimate'] = [ordered]@{
+        ExtractedResourceCount = $QuotaEstimate.ExtractedResourceCount
+        SnapshotScheduledCron  = $QuotaEstimate.SnapshotScheduledCron
+        SnapshotsPerMonth      = $QuotaEstimate.SnapshotsPerMonth
+        MonthlyResourceCount   = $QuotaEstimate.MonthlyResourceCount
+        MonthlyQuota           = $QuotaEstimate.MonthlyQuota
+        AtRisk                 = $QuotaEstimate.AtRisk
+    }
     $SnapshotManifest | ConvertTo-Json -Depth 10 | Set-Content -Path $LastAttemptManifestFilePath -Encoding utf8
     $SnapshotManifest | ConvertTo-Json -Depth 10 | Set-Content -Path $SnapshotManifestFilePath -Encoding utf8
+    if ($QuotaEstimate.AtRisk) {
+        Write-Warning "$($QuotaEstimate.Message) When the quota is used up, Microsoft Graph creates no snapshot until the next month. Remove resource types with many resources from TenantGovernanceSnapshot.ResourcesToInclude, or take snapshots less often (SnapshotScheduledCron, for example weekly)."
+    }
 
     foreach ($TemporaryFolder in @($StagingFolder, $BackupFolder)) {
         if (Test-Path -Path $TemporaryFolder -ErrorAction SilentlyContinue) {
@@ -1080,7 +1158,10 @@ function Save-EntraOpsTenantGovernanceSnapshotJson {
         # Only resources the export did not return are kept from the previous snapshot; errors about references inside
         # exported resources keep nothing.
         $RetainedNote = if ($RetainedResourceTotal -gt 0) { "resources that could not be exported are kept from the previous snapshot" } else { "references that could not be resolved are missing in the exported resources; no resource was kept from the previous snapshot" }
-        $RetainedText = if ($ResourceTypesWithRetainedResources.Count -gt 0) { ", $($ResourceTypesWithRetainedResources.Count) of them with per-resource export errors ($RetainedNote): $($ResourceTypesWithRetainedResources -join ', ')" }
+        $ExportErrorTypes = @($ResourceTypesWithRetainedResources | Where-Object { $KnownLimitationResourceTypes -notcontains $_ })
+        $KnownLimitationTypes = @($ResourceTypesWithRetainedResources | Where-Object { $KnownLimitationResourceTypes -contains $_ })
+        $RetainedText = if ($ExportErrorTypes.Count -gt 0) { ", $($ExportErrorTypes.Count) of them with per-resource export errors ($RetainedNote): $($ExportErrorTypes -join ', ')" }
+        if ($KnownLimitationTypes.Count -gt 0) { $RetainedText += "$(if ($RetainedText) { ';' } else { ',' }) $($KnownLimitationTypes.Count) with references Microsoft Graph could not resolve as a known limitation of the snapshot export (the resources are exported, no action needed): $($KnownLimitationTypes -join ', ')" }
         $StaleText = if ($StaleResourceTypes.Count -gt 0) { " $($StaleResourceTypes.Count) type(s) with Graph errors were preserved as stale: $(if ($StaleAge) { $StaleAge } else { $StaleResourceTypes -join ', ' })." }
         Write-Warning "Tenant Governance snapshot job $($Snapshot.SnapshotId) completed as '$SnapshotJobStatus'. $($PublishableResourceTypes.Count) resource type(s) were published$RetainedText.$StaleText"
     }

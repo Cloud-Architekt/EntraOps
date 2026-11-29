@@ -189,11 +189,13 @@ Describe 'Finding data gaps' {
                 @{
                     Unconfigured = Get-EntraOpsCrossTenantExpansionWarning -CrossTenantGroupEntries $Entries -MembersExpanded @{ g1 = $false; g2 = $true; g3 = $false; g4 = $false } -RbacClassification $Classification -ObjectDetailsCache $Details -ManagingTenantId ''
                     Configured   = Get-EntraOpsCrossTenantExpansionWarning -CrossTenantGroupEntries $Entries -MembersExpanded @{ g1 = $true; g2 = $true; g3 = $false; g4 = $false } -RbacClassification $Classification -ObjectDetailsCache $Details -ManagingTenantId 't-managing'
+                    OneTenant    = Get-EntraOpsCrossTenantExpansionWarning -CrossTenantGroupEntries $Entries -MembersExpanded @{ g1 = $true; g2 = $true; g3 = $false; g4 = $false } -RbacClassification $Classification -ObjectDetailsCache $Details -ManagingTenantId ''
                     None         = Get-EntraOpsCrossTenantExpansionWarning -CrossTenantGroupEntries $Entries -MembersExpanded @{ g1 = $true; g2 = $true; g3 = $true; g4 = $false } -RbacClassification $Classification -ObjectDetailsCache $Details -ManagingTenantId 't-managing'
                 }
             }
-            $Warning.Unconfigured | Should -Be "The members of 2 group(s) of other tenants with Control or Management Plane roles were not collected, so their access is missing in the Privileged EAM data and its findings (EO.4010, EO.4011): 'pag - Global Administrator' (tenant t-managing), 'Remote Exchange Admins' (tenant t-other). Set ManagingTenantId in EntraOpsConfig.json to the governing tenant (Tenant Governance) and collect again to read the members of its groups."
+            $Warning.Unconfigured | Should -Be "The members of 2 group(s) of other tenants with Control or Management Plane roles were not collected, so their access is missing in the Privileged EAM data and its findings (EO.4010, EO.4011): 'pag - Global Administrator' (tenant t-managing), 'Remote Exchange Admins' (tenant t-other). The groups are in 2 tenants, and ManagingTenantId in EntraOpsConfig.json names one governing tenant (Tenant Governance): set it to the tenant whose groups matter most and collect again to read the members of its groups. Review the members of the groups of the other tenants in their tenant."
             $Warning.Configured | Should -BeLike "*: 'Remote Exchange Admins' (tenant t-other). Members are read only in the managing tenant 't-managing'*"
+            $Warning.OneTenant | Should -BeLike "*: 'Remote Exchange Admins' (tenant t-other). Set ManagingTenantId in EntraOpsConfig.json to the governing tenant (Tenant Governance) and collect again to read the members of its groups."
             $Warning.None | Should -BeNullOrEmpty
         }
     }
@@ -211,7 +213,7 @@ Describe 'Finding data gaps' {
             $Gap.Count | Should -Be 1
             $Gap[0].Message | Should -BeLike 'The Object Classification File is enabled (ObjectClassificationFile of EntraOpsConfig.json), but ./Classification/ObjectClassification.json does not exist*'
             @($Gap[0].RuleIds) | Should -Contain 'EO.2001'
-            @($Gap[0].RuleIds) | Should -Contain 'EO.1002'
+            @($Gap[0].RuleIds) | Should -Contain 'EO.1003'
             @($Results['EO.4011'].DataGaps | Where-Object Code -EQ 'ObjectClassificationFileMissing').Count | Should -Be 0
 
             $Out = Join-Path $Root 'out'
@@ -286,8 +288,8 @@ Describe 'Finding data gaps' {
                 New-TestObject 3 'serviceprincipal' 'Application' 'Unclassified' @(New-TestAssignment 'User Administrator' 'ManagementPlane')
             )
             $Results = Invoke-TestEvaluation $Root
-            # EO.1002: the tier rule of the Privileged Assets area (the tests evaluate PrivilegedEAM and PrivilegedAssets).
-            $Gap = @($Results['EO.1002'].DataGaps | Where-Object Code -eq 'ObjectTierCoverageLow')
+            # EO.1003: the tier rule of the Privileged Assets area (the tests evaluate PrivilegedEAM and PrivilegedAssets).
+            $Gap = @($Results['EO.1003'].DataGaps | Where-Object Code -eq 'ObjectTierCoverageLow')
             $Gap.Count | Should -Be 1
             $Gap[0].Message | Should -BeLike '2 of 3 users and service principals of the tenant with Control or Management Plane access have no classification*'
             @($Results['EO.2001'].DataGaps.Code) | Should -Contain 'ObjectTierCoverageLow'

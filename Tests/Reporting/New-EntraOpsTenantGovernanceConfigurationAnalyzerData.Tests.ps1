@@ -132,6 +132,21 @@ Describe 'Configuration Analyzer without git history' {
         "$($PartialWarning[0])" | Should -Not -BeLike '*Stale resource types: .*'
     }
 
+    It 'names resource types with the known limitation of the snapshot export apart from the ones with export errors' {
+        @{ SnapshotId = 'partial'; SnapshotJobStatus = 'partiallySuccessful'; IsComplete = $false; CapturedDateTime = (Get-Date).ToUniversalTime().AddHours(-1).ToString('o')
+            PublishedResourceTypes = @('microsoft.entra.test'); PublishedResourceTypeCounts = @{ 'microsoft.entra.test' = 1 }
+            StaleResourceTypes = @(); PublishedWithErrorsResourceTypes = @('microsoft.entra.crosstenantaccesspolicyconfigurationpartner', 'microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy')
+            KnownLimitationResourceTypes = @('microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy')
+            ResourceTypeStates = @(@{ ResourceType = 'microsoft.entra.test'; State = 'PublishedWithErrors' })
+        } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $Snapshots '.SnapshotManifest.json')
+
+        $null = New-EntraOpsTenantGovernanceConfigurationAnalyzerData -RepoRoot $Root -AppRoot $AppRoot -AllowPartialSnapshot `
+            -ResolveGroupMembersForPrivilegedAssets $false -PassThru -WarningVariable Warnings -WarningAction SilentlyContinue 6>$null
+
+        $PartialWarning = "$(@($Warnings | Where-Object { "$_" -like '*partial Tenant Governance snapshot*' })[0])"
+        $PartialWarning | Should -BeLike '*snapshot. Resource types with per-resource export errors (*): microsoft.entra.crosstenantaccesspolicyconfigurationpartner; resource types with a known limitation of the snapshot export (the resources are exported, no action needed): microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy.'
+    }
+
     It 'uses a snapshot folder outside the git working copy like Folder (Auto), and fails with -HistorySource Git' -Skip:(-not (Get-Command git -ErrorAction SilentlyContinue)) {
         # The working folder is a git working copy, the snapshot folder (-ImportPath) is somewhere else.
         $Repo = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))

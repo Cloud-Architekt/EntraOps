@@ -116,7 +116,7 @@ Describe 'Tenant Governance and Privilege History findings' {
         # Without Findings.EmergencyAccessAccounts the account excluded from every enabled policy is reported, too.
         $script:Results['conditionalAccessControlPlaneExclusion'].Results[0].Evidence.ExcludedControlPlane | Should -Be @('breakglass@contoso.com', 'CP Admins')
         $script:Results['newControlPlaneAccess'].Results[0].Message | Should -Be "Control Plane object 'User u1' got the Control Plane role 'Role ra2' (EntraID) between 2026-10-19 and 2026-10-26."
-        # The breaches are counted like EO.1001 and EO.1003, not taken from the totals of the chart (5 and 7).
+        # The breaches are counted like EO.1001 and EO.1002, not taken from the totals of the chart (5 and 7).
         $script:Results['tierBreachIncrease'].Results[0].Message | Should -Be "Management Plane object 'User u2' holds the Control Plane role 'Role ra4' (EntraID), a new tier breach between 2026-10-19 and 2026-10-26 (1 tier breaches before, 2 now)."
         $script:Results['tierBreachIncrease'].Results[0].Instance.AdminTierLevel | Should -Be 1
         $script:Results['tierBreachIncrease'].Results[0].Evidence.RoleTierLevelName | Should -Be 'ControlPlane'
@@ -238,6 +238,26 @@ Describe 'Tenant Governance and Privilege History findings' {
         $Gap[0].Message | Should -Not -BeLike "*$Policy*"
         @($Results['accessPackageExpiration'].DataGaps).Count | Should -Be 0
         @($Results.Values | ForEach-Object { $_.DataGaps } | Where-Object Code -eq 'TenantGovernanceResourceTypeStale').Count | Should -Be 0
+    }
+
+    It 'notes a risk to use up the monthly snapshot quota on the rules that read the snapshot' {
+        $Folder = Join-Path $TestDrive 'snapshot-quota'
+        Copy-Item -LiteralPath $script:Root -Destination $Folder -Recurse
+        $Path = "$Folder/ConfigurationAnalyzer/data/configuration-analyzer-data.js"
+        $Content = Get-Content -LiteralPath $Path -Raw
+        $Data = $Content.Substring($Content.IndexOf('=') + 1).TrimEnd().TrimEnd(';') | ConvertFrom-Json -AsHashtable -DateKind String
+        $Data.snapshotHealth = [ordered]@{
+            status = 'succeeded'; isComplete = $true; isStale = $false; ageHours = 1; maxAgeHours = 30; staleResourceTypes = @(); resourceTypeStates = @(); diagnostics = @()
+            quotaEstimate = [ordered]@{ extractedResourceCount = 2340; snapshotScheduledCron = '0 6 * * *'; snapshotsPerMonth = 31; monthlyResourceCount = 72540; monthlyQuota = 20000; atRisk = $true }
+        }
+        "window.ENTRAOPS_CONFIGANALYZER_DATA = $($Data | ConvertTo-Json -Depth 20 -Compress);" | Set-Content -LiteralPath $Path
+
+        $Results = @{}
+        foreach ($Result in Invoke-EntraOpsFindingEvaluation -Area TenantGovernance -ReportPath $Folder -ConfigFilePath (Join-Path $TestDrive 'none.json') -WarningAction SilentlyContinue) { $Results[$Result.Key] = $Result }
+        $Gap = @($Results['conditionalAccessControlPlaneExclusion'].DataGaps | Where-Object Code -eq 'TenantGovernanceQuotaRisk')
+        $Gap.Count | Should -Be 1
+        $Gap[0].Message | Should -BeLike "The last Tenant Governance snapshot extracted 2,340 resources; at the schedule of SnapshotScheduledCron ('0 6 * * *', about 31 snapshots a month) that is about 72,540 of the 20,000 resources*"
+        @($Results['accessPackageExpiration'].DataGaps | Where-Object Code -eq 'TenantGovernanceQuotaRisk').Count | Should -Be 1
     }
 
     It 'skips the PIM role setting rules with missing data when no privileged role has the setting in the snapshot' {
@@ -599,7 +619,7 @@ Describe 'Tenant Governance and Privilege History findings' {
         $Result.Status | Should -Be 'Passed'
     }
 
-    It 'counts tier breaches like EO.1001 and EO.1003: Tier 1 is no breach of Tier 1, no Microsoft first-party apps, no delegated permissions' {
+    It 'counts tier breaches like EO.1001 and EO.1002: Tier 1 is no breach of Tier 1, no Microsoft first-party apps, no delegated permissions' {
         $Folder = Join-Path $TestDrive 'history-breach-rules'
         Copy-Item -LiteralPath $script:Root -Destination $Folder -Recurse
         $Assignment = { param($Id, $Tier, $RoleType = 'BuiltInRole') [ordered]@{ roleAssignmentInstanceId = $Id; roleDefinitionName = "Role $Id"; roleSystem = 'EntraID'; roleType = $RoleType; classification = @(@{ adminTierLevelName = $Tier }) } }
@@ -610,7 +630,7 @@ Describe 'Tenant Governance and Privilege History findings' {
             [ordered]@{ objectId = 'ms'; objectType = 'serviceprincipal'; objectDisplayName = 'MS-PIM'; objectAdminTierLevelName = 'UserAccess'; isMicrosoftFirstParty = $true; roleAssignments = @(& $Assignment 'm1' 'ControlPlane') }
             # A delegated Control Plane permission: reported by EO.8003, not as a tier breach.
             [ordered]@{ objectId = 'app'; objectType = 'serviceprincipal'; objectDisplayName = 'App'; objectAdminTierLevelName = 'UserAccess'; roleAssignments = @(& $Assignment 'd1' 'ControlPlane' 'Delegated') }
-            # A group: only users and service principals hold tier breaches, like EO.1001 and EO.1003.
+            # A group: only users and service principals hold tier breaches, like EO.1001 and EO.1002.
             [ordered]@{ objectId = 'grp'; objectType = 'group'; objectDisplayName = 'Group'; objectAdminTierLevelName = 'UserAccess'; roleAssignments = @(& $Assignment 'g1' 'ControlPlane') }
         )
         "window.ENTRAOPS_PRIVILEGE_HISTORY_DATA = $(([ordered]@{ snapshots = @(
@@ -639,7 +659,7 @@ Describe 'Tenant Governance and Privilege History findings' {
 
         $Result = Invoke-EntraOpsFindingEvaluation -Area PrivilegeHistory -ReportPath $Folder -ConfigFilePath (Join-Path $TestDrive 'none.json') | Where-Object Key -eq 'tierBreachIncrease'
         # The User Access role of the unclassified object is no tier breach; the Management Plane role is, counted apart
-        # like EO.1003 (the tier of the object is unknown), so the rule is skipped with the reason.
+        # like EO.1002 (the tier of the object is unknown), so the rule is skipped with the reason.
         @($Result.Results).Count | Should -Be 0
         $Result.UnclassifiedCount | Should -Be 1
         $Result.UnclassifiedResults[0].Evidence['RoleDefinitionName'] | Should -Be 'AuditLog.Read.All'

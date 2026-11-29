@@ -420,6 +420,7 @@ button.pai-finding:focus-visible {
 }
 
 .drawer.pai-blade.pai-blade-passed { border-left-color: var(--status-passed); }
+.drawer.pai-blade.pai-blade-investigate { border-left-color: var(--status-investigate); }
 .drawer.pai-blade.pai-blade-error { border-left-color: var(--status-error); }
 
 .pai-blade-head {
@@ -645,6 +646,10 @@ button.pai-finding:focus-visible {
 
 .pai-data-gap-message {
     overflow-wrap: anywhere;
+}
+
+.pai-data-gap-help {
+    margin-top: 2px;
 }
 
 /* Stat tiles: one row on wide screens (pai-stat-n<count>), no orphan tile below. */
@@ -898,6 +903,7 @@ table.pai-table td .pai-link {
 .pai-status-failed { background: var(--status-failed-bg); border-color: var(--status-failed); color: var(--status-failed); }
 .pai-status-passed { background: var(--status-passed-bg); border-color: var(--status-passed); color: var(--status-passed); }
 .pai-status-error { background: var(--status-error-bg); border-color: var(--status-error); color: var(--status-error); }
+.pai-status-investigate { background: var(--status-investigate-bg); border-color: var(--status-investigate); color: var(--status-investigate); }
 .pai-status-excluded { border-style: dashed; }
 
 .pai-status-dot,
@@ -914,11 +920,13 @@ table.pai-table td .pai-link {
 .pai-status-dot.pai-status-skipped { background: var(--neutral-fg-disabled); }
 .pai-status-dot.pai-status-excluded { background: transparent; border: 1px dashed var(--neutral-fg-disabled); }
 .pai-status-dot.pai-status-error { background: var(--status-error); }
+.pai-status-dot.pai-status-investigate { background: var(--status-investigate); }
 
 .pai-sev-dot[class*="sev-"] { background: var(--sev); box-shadow: inset 0 0 0 1px var(--sev-ink); }
 
 .stat.pai-stat-failed .stat-accent { background: var(--status-failed); }
 .stat.pai-stat-passed .stat-accent { background: var(--status-passed); }
+.stat.pai-stat-investigate .stat-accent { background: var(--status-investigate); }
 
 .pai-status-bar {
     display: flex;
@@ -936,6 +944,7 @@ table.pai-table td .pai-link {
 .pai-bar-failed { background: var(--status-failed); }
 .pai-bar-passed { background: var(--status-passed); }
 .pai-bar-error { background: var(--status-error); }
+.pai-bar-investigate { background: var(--status-investigate); }
 .pai-bar-skipped { background: var(--neutral-fg-disabled); }
 .pai-bar-excluded { background: var(--neutral-stroke-strong); }
 
@@ -1341,6 +1350,19 @@ table.pai-rule-results .tier-badge {
 
 .pai-rule-note {
     margin-bottom: 12px;
+}
+
+.pai-rule-note-list {
+    margin: 6px 0 0;
+    padding-left: 18px;
+}
+
+.pai-rule-note-list li + li {
+    margin-top: 4px;
+}
+
+.pai-rule-note-list li {
+    overflow-wrap: anywhere;
 }
 
 /* An object with several results: a toggle with their number, the first message as a preview. */

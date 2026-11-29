@@ -13,7 +13,7 @@
       * Error: the rule could not be evaluated (Reason): its data could not be read, a Findings setting of
         its parameters is invalid, or the evaluation failed.
     Parameters lists the values of the rule parameters the rule used (Findings settings of EntraOpsConfig.json).
-    Rules whose result depends on the tier of the affected object (EO.1003) don't report unclassified objects,
+    Rules whose result depends on the tier of the affected object (EO.1002) don't report unclassified objects,
     whose tier is unknown: UnclassifiedCount counts them and UnclassifiedResults lists them, apart from Results.
     Results dismissed or risk accepted in the Finding Exceptions File (Findings.ExceptionsFilePath, default
     ./Classification/FindingExceptions.json) are not failures: AcceptedCount counts them and AcceptedResults
@@ -61,7 +61,7 @@
     Reports folder with the generated report data. Defaults to <EntraOpsRoot>/Reports.
 
 .PARAMETER ExcludeRule
-    Rules to skip, by ID (EO.1003) or by area and key (TierBreach.breach), in addition to the rules excluded
+    Rules to skip, by ID (EO.1002) or by area and key (TierBreach.breach), in addition to the rules excluded
     in EntraOpsConfig.json (Findings.ExcludedRules). Excluded rules are returned with status Excluded. An entry
     that matches no rule is reported with a warning that lists the valid rule IDs.
 

@@ -195,8 +195,8 @@ Describe 'New-EntraOpsPrivilegedAssetsData' {
 
         It 'ignores the tests of the EntraOps Maester Pack, whose findings the inventory shows already' {
             $Result = & $script:NewMaesterResult | ConvertFrom-Json
-            $Result.Tests += [pscustomobject]@{ Id = 'MP.EOPS.1002'; Result = 'Failed'; Title = 'Privileged objects are classified at the tier of their role assignments.'; Severity = 'High' }
-            $Result.AffectedObjects[0].Tests += 'MP.EOPS.1002'
+            $Result.Tests += [pscustomobject]@{ Id = 'MP.EOPS.1003'; Result = 'Failed'; Title = 'Privileged objects are classified at the tier of their role assignments.'; Severity = 'High' }
+            $Result.AffectedObjects[0].Tests += 'MP.EOPS.1003'
             $Result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$script:MaesterRoot/TestResults-2026-10-04-103542.json"
 
             $Payload = New-EntraOpsPrivilegedAssetsData -RepoRoot $script:Root -AppRoot "$script:Root/App" -ResolveRelatedObjectIds $false -MaesterTestResultPath $script:MaesterRoot -PassThru 6>$null

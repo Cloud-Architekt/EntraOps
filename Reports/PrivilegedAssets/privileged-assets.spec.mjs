@@ -24,6 +24,7 @@ let exceptionFindingsAppUrl;
 let groupedFindingsAppUrl;
 let expiredFindingsAppUrl;
 let dataGapsFindingsAppUrl;
+let investigateFindingsAppUrl;
 let sameNameFindingsAppUrl;
 
 const userId = "11111111-1111-1111-1111-111111111111";
@@ -159,9 +160,9 @@ test.beforeAll(async () => {
         ])
     ]);
     // Checks with failed instances of unclassified objects: counted apart and listed only on request.
-    const unclassifiedPath = (id, service) => ({ ...savedResult(servicePrincipalId, `Unclassified object (counted as Tier 2) 'App B' reaches the Tier 1 service '${service}'.`, "serviceprincipal", { Role: "Owner", Service: service }, id), RuleId: "EO.1003" });
+    const unclassifiedPath = (id, service) => ({ ...savedResult(servicePrincipalId, `Unclassified object (counted as Tier 2) 'App B' reaches the Tier 1 service '${service}'.`, "serviceprincipal", { Role: "Owner", Service: service }, id), RuleId: "EO.1002" });
     unclassifiedFindingsAppUrl = await writeSavedFindingsFixture("unclassified", "t1", [
-        { ...savedRule("EO.1003", "breach", "TierBreach", "TierBoundaries", "Assignment path reaches a Management Plane service", "High", [], "Skipped"),
+        { ...savedRule("EO.1002", "breach", "TierBreach", "TierBoundaries", "Assignment path reaches a Management Plane service", "High", [], "Skipped"),
             Reason: "Only unclassified objects are affected: 1 unclassified object(s) with 2 affected role assignments. Classify these objects (EO.2001) to evaluate this check: their tier is unknown, so they are not reported as findings.",
             UnclassifiedCount: 2, UnclassifiedResults: [unclassifiedPath("path-a", "Groups"), unclassifiedPath("path-b", "Users")] },
         { ...savedRule("EO.1001", "tier0Breach", "TierBreach", "TierBoundaries", "Tier 0 breach", "Critical", [savedResult(userId, "Admin A reaches a Control Plane service.", "user", { Role: "Owner", Service: "Billing" }, "path-c")]),
@@ -225,6 +226,14 @@ test.beforeAll(async () => {
             { Code: "ObjectClassificationFileMissing", Message: "The Object Classification File is enabled, but ./Classification/ObjectClassification.json does not exist.", Count: 1, RuleIds: ["EO.1001"] }
         ]
     });
+    // A rule that asks for a review of its findings (Investigate in the catalog): saved as Failed, shown as Investigate.
+    investigateFindingsAppUrl = await writeSavedFindingsFixture("investigate", "t1", [
+        savedRule("EO.1001", "tier0Breach", "TierBreach", "TierBoundaries", "Tier 0 breach", "Critical", [savedResult(userId, "Admin A reaches a Control Plane service.", "user", {}, "path-a")]),
+        { ...savedRule("EO.3007", "noApprovalActivation", "PimRequestFlow", "JustInTimeAccess", "No approval to activate privileged role", "Info", [savedResult("99999999-9999-9999-9999-999999999999", "Role without approval.", "roleSetting")]), Investigate: true,
+            Reason: "The approver group 'Tier0.Ops' of the role 'Role A' has no members. 1 approver(s) of the role 'Role B' could not be resolved: Requestor's manager.", ReasonCode: "Note",
+            Notes: ["The approver group 'Tier0.Ops' of the role 'Role A' has no members.", "1 approver(s) of the role 'Role B' could not be resolved: Requestor's manager."] },
+        savedRule("EO.7002", "privilegedGroupOwner", "PrivilegedEAM", "OwnershipAndDelegation", "Owner of privileged group", "Medium", [], "Passed")
+    ]);
 });
 
 function savedRule(ruleId, key, area, category, title, severity, results, status = "Failed") {
@@ -244,7 +253,7 @@ async function writeSavedFindingsFixture(name, tenantId, rules, extra = {}) {
         SchemaVersion: "1.0", GeneratedAt: "2026-01-01T00:00:00Z", Generator: { Name: "EntraOps", Version: "1.2.0" }, TenantId: tenantId, TenantName: "contoso.onmicrosoft.com",
         Rules: rules || [
             savedRule("EO.1001", "tier0Breach", "TierBreach", "TierBoundaries", "Tier 0 breach", "Critical", [savedResult(servicePrincipalId, "App B reaches a Control Plane service.", "serviceprincipal", { Role: "Owner", Service: "Billing", Services: ["Billing", "Cost Management"], ScopeId: "/subscriptions/s1", AssignmentInstanceId: "EO_RA_tb1", PathIds: ["tbpath1", "tbpath2"] }, "path1")]),
-            savedRule("EO.1002", "tierBreach", "PrivilegedAssets", "TierBoundaries", "Object tier below role assignments", "High", [savedResult(servicePrincipalId, "Shown from the data file.")]),
+            savedRule("EO.1003", "tierBreach", "PrivilegedAssets", "TierBoundaries", "Object tier below role assignments", "High", [savedResult(servicePrincipalId, "Shown from the data file.")]),
             savedRule("EO.3001", "permanentControlPlaneAssignment", "PrivilegedEAM", "JustInTimeAccess", "Permanent Control Plane role assignment", "High",
                 [savedResult(userId.toUpperCase(), "User 'Admin A' holds the Control Plane role 'Global Administrator' (EntraID) as a permanent assignment.", "user", { RoleAssignmentInstanceId: "EO_RA_ga1" })]),
             savedRule("EO.3007", "noApprovalActivation", "PimRequestFlow", "JustInTimeAccess", "No approval to activate privileged role", "High", [savedResult("99999999-9999-9999-9999-999999999999", "Role without approval.", "roleSetting", { FlowId: "99999999-9999-9999-9999-999999999999|activation" }, "99999999-9999-9999-9999-999999999999.activation")]),
@@ -686,6 +695,19 @@ test("shows the findings evaluated in PowerShell and re-evaluates them for What-
     expect(pageErrors).toEqual([]);
 });
 
+test("a check that asks for a review (Investigate) is no finding of the object, also for What-if", async ({ page }) => {
+    const data = findingsData();
+    data.findings.rules.find((rule) => rule.key === "foreign").investigate = true;
+    const pageErrors = await openApp(page, await writeAppFixture("PrivilegedAssetsInvestigate", data));
+    const groupRow = page.locator(`#paiTableBody tr[data-object="${groupId}"]`);
+
+    await expect(groupRow).toBeVisible();
+    await expect(groupRow).not.toContainText("Outside home tenant");
+    await page.check("#paiWhatIf");
+    await expect(groupRow).not.toContainText("Outside home tenant");
+    expect(pageErrors).toEqual([]);
+});
+
 test("filters by object type, sub type and classification pills with live counts", async ({ page }) => {
     const pageErrors = await openApp(page);
     const typePills = page.locator("#paiTypePills");
@@ -991,9 +1013,57 @@ test("Findings view shows the data gaps of the evaluation above the results, as 
     await expect(origin.locator(".pai-data-gap-rules")).toHaveText("Affected checks: EO.3001, EO.4011");
     await expect(origin.locator("[data-rule-open]")).toHaveCount(1);
     await expect(box.locator('li[data-gap="ObjectClassificationFileMissing"] .pai-data-gap-rules')).toHaveText("Affected check: EO.1001");
+    // Classification gaps say where to classify the objects; other gaps have no such links.
+    await expect(origin.locator(".pai-data-gap-help")).toHaveCount(0);
+    const help = box.locator('li[data-gap="ObjectClassificationFileMissing"] .pai-data-gap-help');
+    await expect(help).toHaveText("Classify objects: Object Classification view · Classification sources (documentation)");
+    await expect(help.locator("[data-gap-docs]")).toHaveAttribute("href", "https://www.entraops.com/docs/core/index.html#classification-sources");
+    await expect(help.locator("[data-gap-docs]")).toHaveAttribute("rel", "noopener noreferrer");
     await origin.locator('[data-rule-open="EO.3001"]').click();
     await expect(page.locator("#paiRuleBlade")).toHaveClass(/open/);
     await expect(page).toHaveURL(/\?view=findings#rule=EO\.3001$/);
+    expect(pageErrors).toEqual([]);
+});
+
+test("a failed check that asks for a review shows the status Investigate, apart from the failed checks", async ({ page }) => {
+    const pageErrors = await openFindingsView(page, investigateFindingsAppUrl);
+    await expect(page.locator('#paiRuleStats [data-rule-stat="Failed"] .stat-value')).toHaveText("1");
+    await expect(page.locator('#paiRuleStats [data-rule-stat="Investigate"] .stat-value')).toHaveText("1");
+    const row = page.locator('#paiRuleList tr[data-rule="EO.3007"]');
+    await expect(row.locator(".pai-status")).toHaveText(/Investigate/);
+    await expect(row.locator(".pai-status")).toHaveClass(/pai-status-investigate/);
+    await expect(page.locator('#paiRuleList tr[data-rule="EO.1001"] .pai-status')).toHaveText(/Failed/);
+    await expect(page.locator("#paiRuleList")).toContainText("1 to investigate");
+    await expect(page.locator('#paiRuleStatusPills [data-value="Investigate"] .eo-pill-count')).toHaveText("1");
+    await page.locator('#paiRuleStatusPills [data-value="Investigate"]').click();
+    await expect(page.locator("#paiRuleList tr.pai-rule-row")).toHaveCount(1);
+    await row.locator("[data-rule-open]").click();
+    await expect(page.locator("#paiRuleBlade")).toHaveClass(/pai-blade-investigate/);
+    await expect(page.locator("#paiRuleChips .pai-status")).toHaveText(/Investigate/);
+    expect(pageErrors).toEqual([]);
+});
+
+test("the list names the notes of a check, and its panel lists them one by one", async ({ page }) => {
+    const pageErrors = await openFindingsView(page, investigateFindingsAppUrl);
+    const row = page.locator('#paiRuleList tr[data-rule="EO.3007"]');
+    await expect(row.locator(".pai-rule-why")).toHaveCount(0);
+    await expect(row.locator(".pai-rule-note-hint")).toHaveText("ⓘ 2 notes");
+    await expect(page.locator('#paiRuleList tr[data-rule="EO.1001"] .pai-rule-note-hint')).toHaveCount(0);
+    await row.locator(".pai-rule-note-hint").click();
+    await expect(page.locator("#paiRuleBlade")).toHaveClass(/open/);
+    const note = page.locator("#paiRuleBody .pai-rule-note");
+    await expect(note.locator("b")).toHaveText("Notes (2)");
+    // Names with dots stay whole: the notes are entries of their own, not sentences split in the browser.
+    await expect(note.locator("li")).toHaveText(["The approver group 'Tier0.Ops' of the role 'Role A' has no members.", "1 approver(s) of the role 'Role B' could not be resolved: Requestor's manager."]);
+    expect(pageErrors).toEqual([]);
+});
+
+test("a classification data gap opens the Object Classification view", async ({ page }) => {
+    const pageErrors = await openFindingsView(page, dataGapsFindingsAppUrl);
+    await page.locator('#paiDataGaps li[data-gap="ObjectClassificationFileMissing"] [data-gap-view="classification"]').click();
+    await expect(page).toHaveURL(/\?view=classification$/);
+    await expect(page.locator("#secPaiWorklist")).toBeVisible();
+    await expect(page.locator("#paiDataGaps")).toBeHidden();
     expect(pageErrors).toEqual([]);
 });
 
@@ -1017,7 +1087,7 @@ test("Findings view shows the Privileged Assets checks of the data file without 
 test("Findings view counts unclassified objects apart and lists them only on request", async ({ page }) => {
     const pageErrors = await openFindingsView(page, unclassifiedFindingsAppUrl);
     // A check affected only by unclassified objects is skipped with the reason to classify them.
-    const skippedRow = page.locator('#paiRuleList tr[data-rule="EO.1003"]');
+    const skippedRow = page.locator('#paiRuleList tr[data-rule="EO.1002"]');
     await expect(skippedRow.locator(".pai-status")).toHaveText(/Skipped/);
     await expect(skippedRow.locator(".pai-rule-why")).toContainText("Classify these objects (EO.2001)");
     await expect(skippedRow.locator(".pai-rule-unclassified-hint")).toHaveText("+1 unclassified");
@@ -1278,8 +1348,10 @@ test("check panel groups the results by object and counts objects and results", 
     const row = page.locator('#paiRuleList tr[data-rule="EO.1001"]');
     await expect(row.locator(".pai-rc-affected")).toContainText("2 objects");
     await expect(row.locator(".pai-rc-results")).toHaveText("3 results · of 3 evaluated");
-    // A note of an evaluated check is shown in the list and in its panel.
-    await expect(row.locator(".pai-rule-why")).toHaveText("Note: 2 excluded groups could not be resolved.");
+    // The list only names the notes of an evaluated check; its panel shows them.
+    await expect(row.locator(".pai-rule-why")).toHaveCount(0);
+    await expect(row.locator(".pai-rule-note-hint")).toHaveText("ⓘ 1 note");
+    await expect(row.locator(".pai-rule-note-hint")).toHaveAttribute("title", "2 excluded groups could not be resolved.");
     await row.locator("[data-rule-open]").click();
     const body = page.locator("#paiRuleBody");
     await expect(body.locator(".pai-rule-note")).toHaveText("Note: 2 excluded groups could not be resolved.");

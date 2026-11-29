@@ -16,7 +16,7 @@
     // The catalog entries of the rules below (FindingRules.json, Area PrivilegedAssets), only used when the data
     // file has no findings block (older data files) and therefore carries no rule metadata.
     var RULES = [
-        { key: "tierBreach", id: "EO.1002", title: "Object tier below role assignments", severity: "High", category: "TierBoundaries" },
+        { key: "tierBreach", id: "EO.1003", title: "Object tier below role assignments", severity: "High", category: "TierBoundaries" },
         { key: "ownerLowerTier", id: "EO.1004", title: "Owner with lower tier", severity: "High", category: "TierBoundaries" },
         { key: "ownsHigherTier", id: "EO.1005", title: "Owns higher-tier object", severity: "High", category: "TierBoundaries" },
         { key: "parentLowerTier", id: "EO.1007", title: "Identity parent with lower tier", severity: "Medium", category: "TierBoundaries" },
@@ -26,7 +26,7 @@
         { key: "deviceNotPaw", id: "EO.4007", title: "Owns non-PAW devices", severity: "Medium", category: "AccountProtection" },
         { key: "pawMissing", id: "EO.4008", title: "No associated PAW", severity: "Medium", category: "AccountProtection" },
         { key: "workAccountMissing", id: "EO.4009", title: "No associated work account", severity: "Low", category: "AccountProtection" },
-        { key: "foreign", id: "EO.4010", title: "Role assignment of a principal managed by another tenant", severity: "Info", category: "AccountProtection" },
+        { key: "foreign", id: "EO.4010", title: "Role assignment of a principal managed by another tenant", severity: "Info", category: "AccountProtection", investigate: true },
         { key: "sponsorMissing", id: "EO.5003", title: "No sponsor", severity: "Medium", category: "WorkloadIdentities" }
     ];
 

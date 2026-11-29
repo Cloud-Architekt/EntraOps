@@ -42,7 +42,7 @@ function Invoke-EntraOpsFindingRuleSet {
         ErrorReason property returns them with status Error; a context with a SnapshotKey property but no
         snapshot (Tenant Governance report data without a snapshot with embedded content) is skipped.
     .PARAMETER ExcludeRule
-        Rules to skip, by ID (EO.1003) or by area and key (TierBreach.breach).
+        Rules to skip, by ID (EO.1002) or by area and key (TierBreach.breach).
     .PARAMETER Setting
         Settings from Get-EntraOpsFindingSetting. The rules get the values of their parameters as
         ParameterValues (the setting value, else the default of the parameter), and the results list them.
@@ -90,6 +90,8 @@ function Invoke-EntraOpsFindingRuleSet {
         $EvaluatedCount = 0
         $Reason = $null
         $ReasonCode = $null
+        # The notes of an evaluated rule, one entry each; Reason joins them for readers of a single text.
+        $RuleNotes = @()
         $RuleExceptions = @(if ($null -ne $Setting -and $null -ne $Setting.PSObject.Properties['Exceptions']) { @($Setting.Exceptions) | Where-Object { $_.RuleId -eq $Rule.Id } })
         $Matched = @{}
         if ($ExcludeRule -contains $Rule.Id -or $ExcludeRule -contains "$($Rule.Area).$($Rule.Key)") {
@@ -131,13 +133,15 @@ function Invoke-EntraOpsFindingRuleSet {
                     # A note of the evaluated instances (for example data the rule could not evaluate) is the reason of
                     # a Failed or Passed result, so a pass that is not complete says so.
                     $Notes = [System.Collections.Generic.List[string]]::new()
-                    foreach ($Text in @($Instances | Where-Object { $null -ne $_ -and $null -ne $_.PSObject.Properties['Note'] -and $_.Note } | ForEach-Object { "$($_.Note)" } | Select-Object -Unique)) { $Notes.Add($Text) }
+                    # An instance has one note or a list of notes (Note).
+                    foreach ($Text in @($Instances | Where-Object { $null -ne $_ -and $null -ne $_.PSObject.Properties['Note'] -and $_.Note } | ForEach-Object { @($_.Note) } | ForEach-Object { "$_" } | Where-Object { $_ } | Select-Object -Unique)) { $Notes.Add($Text) }
                     # A PIM setting that fails for every evaluated role is usually still Microsoft's default (inferred, not
                     # checked). Each role has its own policy, so the fix is a change of every role's policy, best scripted.
                     if ($Results.Count -gt 1 -and $Results.Count -eq $EvaluatedCount -and $Rule.Key -cin $script:EntraOpsTenantWideRoleSettingKeys) {
                         $Notes.Add("All $EvaluatedCount evaluated roles fail this check, so the setting was probably never changed from Microsoft's default. PIM keeps one policy per role: change it on every role, for example with a Microsoft Graph PowerShell script that updates the rule of each role's policy (Get-MgPolicyRoleManagementPolicyAssignment, Update-MgPolicyRoleManagementPolicyRule).")
                     }
                     $Note = $Notes -join ' '
+                    if ($Note) { $RuleNotes = @($Notes) }
                     if ($Results.Count -gt 0) {
                         $Status = 'Failed'
                         if ($Note) { $Reason = $Note; $ReasonCode = 'Note' }
@@ -202,6 +206,7 @@ function Invoke-EntraOpsFindingRuleSet {
             Status                = $Status
             Reason                = $Reason
             ReasonCode            = $ReasonCode
+            Notes                 = @($RuleNotes)
             Parameters            = $ParameterValues
             EvaluatedCount        = $EvaluatedCount
             FailedCount           = $Results.Count

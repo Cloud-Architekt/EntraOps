@@ -111,6 +111,17 @@ Describe 'Access Package Flow approver edge cases' {
             $Results = @(Invoke-Rule @($Flow) 'approverLowerTier')
             (@($Results | Where-Object NoteOnly).Note -join ' ') | Should -Be "Approver group 'Empty Approvers' of the policy 'CP Package / Policy' has no members, so nobody can approve through it; the policy is compared by its other approvers."
         }
+
+        It 'names each policy with an empty approver group in a note of its own, at most five and the number of the others' {
+            $Flows = @(foreach ($Number in 1..7) {
+                    $Empty = New-Approver -Label "Members of: Empty $Number" -Tier 'ControlPlane' -ProtectionTier $null -Resolved $false -Source 'emptyGroup' -NoMembers $true
+                    New-Flow -Id "p$Number" -Approvers @($Empty) -PackageName "Package $Number"
+                })
+            $Notes = @(@(Invoke-Rule $Flows 'approverLowerTier') | Where-Object NoteOnly | ForEach-Object { @($_.Note) } | Where-Object { $_ -like 'Approver group*' -or $_ -like '*more policies have approver groups*' })
+            $Notes.Count | Should -Be 6
+            $Notes[0] | Should -BeLike "Approver group 'Empty 1' of the policy 'Package 1 / Policy' has no members*"
+            $Notes[5] | Should -Be '2 more policies have approver groups without members.'
+        }
     }
 
     Context 'fallback approvers' {

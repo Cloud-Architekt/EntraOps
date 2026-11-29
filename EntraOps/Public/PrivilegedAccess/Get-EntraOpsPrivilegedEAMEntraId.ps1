@@ -944,7 +944,7 @@ function Get-EntraOpsPrivilegedEamEntraId {
                             Write-Verbose "Skipping transitive expansion of group $GroupId - tenant $GroupTenantId is not the configured managing tenant."
                             $WarningMessages.Add([PSCustomObject]@{
                                     Type    = "CrossTenant-ExpansionSkipped"
-                                    Message = "Skipped transitive expansion of group $GroupId in tenant $GroupTenantId - tenant is not the configured managing tenant ('$Global:ManagingTenantIdContext'), display name resolves via remote tenant root group only."
+                                    Message = "Skipped transitive expansion of group $GroupId in tenant $GroupTenantId - $(if ($Global:ManagingTenantIdContext) { "tenant is not the configured managing tenant ($Global:ManagingTenantIdContext)" } else { 'no managing tenant is configured (ManagingTenantId in EntraOpsConfig.json)' }), display name resolves via remote tenant root group only."
                                     Target  = $GroupId
                                 })
                             continue
@@ -1111,9 +1111,11 @@ function Get-EntraOpsPrivilegedEamEntraId {
     }
 
     # Groups of other tenants with privileged (Control or Management Plane) roles whose members were not read: their
-    # members' access is missing in the export and the findings, so one warning names them.
+    # members' access is missing in the export and the findings, so one warning names them. Once: the first run of
+    # Invoke-EntraOpsPrivilegedEAM analyzes Entra ID twice and finds the same groups; the text is the key, so other
+    # groups or another managing tenant warn again. The findings name the gap in every run (RemoteGroupMembersMissing).
     $UnexpandedGroupWarning = Get-EntraOpsCrossTenantExpansionWarning -CrossTenantGroupEntries $CrossTenantGroupEntries -MembersExpanded $CrossTenantMembersExpanded -RbacClassification $AadRbacClassification -ObjectDetailsCache $ObjectDetailsCache -ManagingTenantId $Global:ManagingTenantIdContext
-    if ($UnexpandedGroupWarning) { Write-Warning $UnexpandedGroupWarning }
+    if ($UnexpandedGroupWarning) { Write-EntraOpsWarningOnce -Key "CrossTenantExpansionSkipped|$UnexpandedGroupWarning" -Message $UnexpandedGroupWarning }
     #endregion
     #endregion
 

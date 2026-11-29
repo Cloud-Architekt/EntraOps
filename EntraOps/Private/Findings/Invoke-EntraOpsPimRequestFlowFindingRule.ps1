@@ -85,7 +85,7 @@ function Get-EntraOpsPimRequestFlowFlag {
     $Properties = $Flow.p
     $RoleTier = $Flow.roleTier
     $Privileged = Test-EntraOpsPimRoleSettingInScope -Flow $Flow
-    # Approvers are compared by admin tier level: Management and Workload Plane are both Tier 1 (like EO.1001 and EO.1002).
+    # Approvers are compared by admin tier level: Management and Workload Plane are both Tier 1 (like EO.1001 and EO.1003).
     $RoleLevel = Get-EntraOpsAdminTierLevel $RoleTier
     # "the Control Plane role 'Global Administrator'", for the messages.
     $Role = "the $(if ($RoleTier) { "$(Get-EntraOpsTierDisplayName $RoleTier) " })role '$($Flow.roleName)'"
@@ -173,10 +173,13 @@ function Invoke-EntraOpsPimRequestFlowFindingRule {
                     if ($NotResolved.Count -gt 0) { "$($NotResolved.Count) approver(s) of the role '$($Flow.roleName)' could not be resolved against the Privileged EAM data and are not evaluated: $(Join-EntraOpsFindingName $NotResolved)." }
                     foreach ($Group in $EmptyGroups) { "The approver group '$Group' of the role '$($Flow.roleName)' has no members, so nobody can approve through it." }
                 )
-                if ($Texts.Count -gt 0) { $Texts -join ' ' }
+                # One note per role, each sentence an entry of its own (Notes of the rule result).
+                if ($Texts.Count -gt 0) { , @($Texts) }
             })
         if ($Incomplete.Count -gt 0) {
-            [pscustomobject]@{ NoteOnly = $true; Note = "$(@($Incomplete | Select-Object -First 5) -join ' ')$(if ($Incomplete.Count -gt 5) { " $($Incomplete.Count - 5) more roles have approvers that could not be resolved or groups without members." })" }
+            $Shown = @($Incomplete | Select-Object -First 5 | ForEach-Object { $_ })
+            $More = if ($Incomplete.Count -gt 5) { "$($Incomplete.Count - 5) more roles have approvers that could not be resolved or groups without members." }
+            [pscustomobject]@{ NoteOnly = $true; Note = @($Shown + @($More | Where-Object { $_ })) }
         }
     }
     if ($Rule.Key -ceq 'noMfaActivation') {

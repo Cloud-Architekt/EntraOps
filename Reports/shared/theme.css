@@ -42,6 +42,9 @@
     --status-passed-bg: #dff6dd;
     --status-error: #8a6d00;
     --status-error-bg: #fff4ce;
+    /* "Investigate": findings that ask for a review, not a fix (the Investigate result of Maester). */
+    --status-investigate: #5c2e91;
+    --status-investigate-bg: #efe6fa;
 }
 
 :root[data-theme="dark"] {
@@ -100,6 +103,8 @@
     --status-passed-bg: rgba(115, 196, 123, .16);
     --status-error: #f1bd54;
     --status-error-bg: rgba(241, 189, 84, .14);
+    --status-investigate: #c9a7f2;
+    --status-investigate-bg: rgba(170, 125, 230, .16);
 }
 
 :root[data-theme="dark"] mark {

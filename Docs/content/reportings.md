@@ -491,17 +491,19 @@ are available outside the reports, for example as Maester tests.
   `Passed`, `Skipped`, `Excluded` or `Error`, with the reason for the last three) with the affected
   objects. `ReasonCode` classifies the reason (`NotApplicable`: nothing in scope, `MissingData`,
   `Unclassified`, `Excluded`, `Deprecated`, `Error`, or `Note` for a hint on a `Failed` or `Passed` rule,
-  for example that all results exclude the same group). `Error` means the evaluation of the rule failed; deprecated rules are `Excluded`. Privileged
+  for example that all results exclude the same group). `Notes` lists these hints one by one (for example one
+  per approval policy whose approvers could not be resolved), and `Reason` joins them; the Findings view counts
+  them in the list of checks and shows them in the panel of the check, and the Maester Pack lists them. `Error` means the evaluation of the rule failed; deprecated rules are `Excluded`. Privileged
   Assets, Privileged EAM and Tier Breach rules read the Privileged EAM export. The PIM Request Flow,
   Access Package Flow, Tenant Governance and Privilege History rules read the generated report data, so
   run `New-EntraOpsReportingData` first; without it, they are skipped with the reason.
-- `EO.1001` and `EO.1003` report one result per role assignment of an object, with the services it
+- `EO.1001` and `EO.1002` report one result per role assignment of an object, with the services it
   reaches (`Services` in the evidence); an assignment that reaches a Control Plane service is reported
   by `EO.1001` only. Delegated permissions are reported by `EO.5005` (the application acts within the
   rights of the signed-in user), and service principals of Microsoft first-party applications aren't
   reported. The Tier Breach Analyzer still flags every path that crosses a tier, including these.
 - Delegated permissions are role assignments of their own tier, not access of the object: the
-  application acts within the rights of the signed-in user. The checks of an object (`EO.1002`,
+  application acts within the rights of the signed-in user. The checks of an object (`EO.1003`,
   `EO.1004`, `EO.1005`, `EO.1007`, `EO.5001`, `EO.5002`, `EO.5004`, `EO.7001`) compare the tier of its
   other role assignments (`assignmentSummary.highestAccessTierName` of the Privileged Assets data), and
   `EO.8001`/`EO.8002` leave delegated permissions out. They are reported as role assignments: `EO.5005`
@@ -510,13 +512,13 @@ are available outside the reports, for example as Maester tests.
   previous snapshot).
 - Drift (`EO.8xxx`) compares the two newest snapshots of the Privilege History, and lists only what is
   new: `EO.8001` new Control Plane role assignments, `EO.8002` new tier breaches (counted like `EO.1001`
-  and `EO.1003`: no delegated permissions, no Microsoft first-party applications, no PIM activations,
+  and `EO.1002`: no delegated permissions, no Microsoft first-party applications, no PIM activations,
   unclassified objects apart; it fails on any new breach, also when the number of breaches stays the same) and `EO.8003` new
   delegated Control or Management Plane permissions (consents to review). The tier breach chart of the
   Privilege History still counts every assignment above the object tier. Privilege History data of
   versions before this one has no role types: regenerate it (`New-EntraOpsReportingData`), otherwise
   `EO.8003` is skipped.
-- `EO.1003` (an object below Management Plane reaches a Management Plane service) doesn't report
+- `EO.1002` (an object below Management Plane reaches a Management Plane service) doesn't report
   unclassified objects: their tier is unknown, so the check can't tell a tier breach from a missing
   classification. It counts them apart (`UnclassifiedCount`, `UnclassifiedResults`), and is `Skipped`
   when only unclassified objects are affected, with the reason to classify them (`EO.2001`). The
@@ -547,8 +549,8 @@ are available outside the reports, for example as Maester tests.
   evidence. `ManagingTenantId` must be a tenant ID (GUID); the tenant name is
   only shown. Without it, no tenant is accepted.
 - Service principals of Microsoft first-party applications are operated by Microsoft, so `EO.1001`,
-  `EO.1003`, `EO.1006`, `EO.2001`, `EO.3003`, `EO.4010`, `EO.5001`, `EO.5004`, `EO.5005`, `EO.7001`,
-  `EO.7003` and `EO.8002` don't report them. `EO.1002` and `EO.1004` do: the classification and the owners
+  `EO.1002`, `EO.1006`, `EO.2001`, `EO.3003`, `EO.4010`, `EO.5001`, `EO.5004`, `EO.5005`, `EO.7001`,
+  `EO.7003` and `EO.8002` don't report them. `EO.1003` and `EO.1004` do: the classification and the owners
   of these service principals are still managed by the tenant. The Privileged EAM export names the tenant of the application of a
   service principal (`OriginTenantId`, its `appOwnerOrganizationId`, EntraOps 1.2.0 or later); an application of a
   Microsoft tenant is first-party, and so are Microsoft Graph Command Line Tools and Graph Explorer.
@@ -589,10 +591,14 @@ are available outside the reports, for example as Maester tests.
   members of remote groups aren't read, and for groups of other tenants than the managing tenant they can't be read)
   `ObjectClassificationFileMissing` (`ObjectClassificationFile` is enabled, but the file doesn't exist),
   `ObjectTierCoverageLow` (at least half of the users and service principals of the tenant with Control or
-  Management Plane access have no classification, so the tier rules mostly ask for a classification),
+  Management Plane access have no classification, so the tier rules mostly ask for a classification; both
+  classification gaps link to the Object Classification view and to [Classification sources](../core/index.html#classification-sources),
+  also in the Maester tests),
   `PawAssociationNotPopulated` and `WorkAccountNotPopulated` (no user of the tenant has an associated PAW or work
   account, so EO.4007/EO.4008 or EO.4009 report every privileged user), and the gaps of the Tenant Governance
   snapshot that the rules read: `TenantGovernanceSnapshotOutdated` (older than its maximum age),
+  `TenantGovernanceQuotaRisk` (the snapshots of the schedule extract 80 % or more of the 20,000 resources Microsoft
+  Graph extracts per tenant and month, see [Snapshot quota](../tenant-governance/index.html#snapshot-quota)),
   `TenantGovernanceResourceTypeStale` (a type that could not be captured and comes from an earlier snapshot) and
   `TenantGovernanceResourceTypeIncomplete` (a type exported with errors, for example a Conditional Access policy
   whose excluded group no longer exists). `EO.4010` and `EO.4011` also name the first two in their note. The Privileged EAM collection warns about remote groups whose
@@ -609,6 +615,12 @@ Invoke-EntraOpsFindingEvaluation | Format-Table RuleId, CheckTitle, Status, Fail
 Invoke-EntraOpsFindingEvaluation -Category JustInTimeAccess | Where-Object Status -eq 'Failed'
 Invoke-EntraOpsFindingEvaluation | Save-EntraOpsFindingJson
 ```
+
+Some rules ask for a review of what they find rather than a fix (`Investigate` of `Get-EntraOpsFindingRule`, for
+example `EO.3004`, `EO.3007` and `EO.5004`). Their failed results keep the status `Failed` with `Investigate` set,
+so scripts that filter on `Failed` still see them; the table of `Invoke-EntraOpsFindingEvaluation`, the summary of
+`Save-EntraOpsFindingJson` and the Findings view show them as *Investigate* (*to investigate*), and the Maester Pack
+reports them as Investigate.
 
 The EntraOps Maester Pack (Maester 3.0 or later, code `EOPS`) reports one Maester test per rule from
 `findings.json`. It needs no connection or permission, and reads `Reports/Findings/data` of the EntraOps
