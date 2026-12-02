@@ -68,6 +68,41 @@ Describe 'New-EntraOpsPrivilegedAssetsData' {
         Test-Path -LiteralPath "$script:Root/App/data/privileged-assets-data.js" | Should -BeTrue
     }
 
+    It 'lists each finding rule once per object, also when a rule reports several assignments of the object' {
+        # A service principal of another tenant with three role assignments: EO.4010 reports each assignment.
+        @([ordered]@{
+                ObjectId = '77777777-7777-7777-7777-777777777777'; ObjectTenantId = 't2'; ObjectType = 'serviceprincipal'; ObjectSubType = 'Application'; ObjectDisplayName = 'Partner App'
+                ObjectAdminTierLevelName = 'Unclassified'
+                RoleAssignments = @(
+                    foreach ($Index in 1..3) { @{ RoleAssignmentId = "fa$Index"; RoleAssignmentInstanceId = "fi$Index"; RoleDefinitionName = "Role $Index"; RoleAssignmentScopeId = "/subscriptions/s$Index"; PIMAssignmentType = 'Permanent'; Classification = @(@{ AdminTierLevelName = 'ManagementPlane'; Service = 'Azure' }) } }
+                )
+            }) | ConvertTo-Json -Depth 10 -AsArray | Set-Content -LiteralPath "$script:Root/PrivilegedEAM/Azure/Azure.json"
+
+        $Payload = New-EntraOpsPrivilegedAssetsData -RepoRoot $script:Root -AppRoot "$script:Root/App" -PassThru 6>$null -WarningAction SilentlyContinue
+        $Keys = @($Payload.findings.byObject['77777777-7777-7777-7777-777777777777'])
+        $Keys | Should -Contain 'foreign'
+        @($Keys | Where-Object { $_ -eq 'foreign' }).Count | Should -Be 1
+        $Keys.Count | Should -Be @($Keys | Select-Object -Unique).Count
+    }
+
+    It 'adds an object to the owned objects of its owners, as an owner of its app registration lists only the application' {
+        # App D names Admin A as owner (an owner of its app registration); Admin A lists only the application object.
+        $AppD = '77777777-7777-7777-7777-777777777777'
+        $Export = @(Get-Content -LiteralPath "$script:Root/PrivilegedEAM/EntraID/EntraID.json" -Raw | ConvertFrom-Json)
+        $Export += [pscustomobject]@{
+            ObjectId = $AppD; ObjectTenantId = 't1'; ObjectType = 'serviceprincipal'; ObjectSubType = 'Application'; ObjectDisplayName = 'App D'
+            ObjectAdminTierLevel = '0'; ObjectAdminTierLevelName = 'ControlPlane'; Owners = @($script:UserId); RoleAssignments = @()
+        }
+        $Export | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath "$script:Root/PrivilegedEAM/EntraID/EntraID.json"
+
+        $Payload = New-EntraOpsPrivilegedAssetsData -RepoRoot $script:Root -AppRoot "$script:Root/App" -PassThru 6>$null
+        $User = @($Payload.objects | Where-Object { $_.objectId -eq $script:UserId })[0]
+
+        @($User.ownedObjects) | Should -Contain $AppD
+        @($User.ownedObjects) | Should -Contain $script:AppId
+        @($User.ownedObjects | Where-Object { $_ -eq $script:AppId }).Count | Should -Be 1
+    }
+
     It 'resolves related objects from the export, by app id and through Microsoft Graph' {
         $Payload = New-EntraOpsPrivilegedAssetsData -RepoRoot $script:Root -AppRoot "$script:Root/App" -PassThru 6>$null
 
@@ -156,6 +191,18 @@ Describe 'New-EntraOpsPrivilegedAssetsData' {
             @((& $script:GetObject $Payload $script:AppRegId).maesterAssets.tests) | Should -Be @('MT.1003')
             @((& $script:GetObject $Payload $script:User2Id).maesterAssets.tests) | Should -Be @('MT.1003')
             (& $script:GetObject $Payload $script:AppId).Contains('maesterAssets') | Should -BeFalse
+        }
+
+        It 'ignores the tests of the EntraOps Maester Pack, whose findings the inventory shows already' {
+            $Result = & $script:NewMaesterResult | ConvertFrom-Json
+            $Result.Tests += [pscustomobject]@{ Id = 'MP.EOPS.1003'; Result = 'Failed'; Title = 'Privileged objects are classified at the tier of their role assignments.'; Severity = 'High' }
+            $Result.AffectedObjects[0].Tests += 'MP.EOPS.1003'
+            $Result | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath "$script:MaesterRoot/TestResults-2026-10-04-103542.json"
+
+            $Payload = New-EntraOpsPrivilegedAssetsData -RepoRoot $script:Root -AppRoot "$script:Root/App" -ResolveRelatedObjectIds $false -MaesterTestResultPath $script:MaesterRoot -PassThru 6>$null
+
+            @($Payload.maester.tests.Keys) | Should -Be @('MT.1001', 'MT.1003')
+            @((& $script:GetObject $Payload $script:UserId).maesterAssets.tests) | Should -Be @('MT.1001')
         }
 
         It 'uses the latest TestResults file of a folder' {
