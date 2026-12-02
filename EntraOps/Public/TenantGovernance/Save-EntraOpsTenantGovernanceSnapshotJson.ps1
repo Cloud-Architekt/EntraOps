@@ -91,7 +91,7 @@
     example a job started by a pipeline, on another computer or in another working folder. Implies -Operation
     Collect. A job that is not complete yet becomes the pending job, so later runs of -Operation Collect finish
     it. Refused while another job is pending, and for a job older than the saved snapshot; the saved snapshot
-    itself is a successful no-op.
+    itself is a successful no-op. The job is never released by PendingJobMaxAgeInHours.
 
 .PARAMETER PendingJobMaxAgeInHours
     Maximum age (in hours, since the job was created) of a pending snapshot job that is still notStarted or
@@ -100,7 +100,7 @@
     so the stuck job is visible; Start and RunAndWait start a new job instead of refusing to proceed. Without
     it, a job that Microsoft Graph never starts blocks every later snapshot. Defaults to
     TenantGovernanceSnapshot.PendingJobMaxAgeInHours of the loaded EntraOpsConfig, otherwise 24. 0 never
-    releases a pending job by its age.
+    releases a pending job by its age. Not applied to a job collected with -SnapshotJobId.
 
 .PARAMETER SkipWaitForCompletion
     Deprecated compatibility alias for -Operation Start. Do not combine it with -Operation.
@@ -327,7 +327,8 @@ function Save-EntraOpsTenantGovernanceSnapshotJson {
         }
         if ($HasPendingCreatedAt) { $PendingJobAgeInHours = ([datetimeoffset]::UtcNow - $PendingCreatedAt).TotalHours }
     }
-    $PendingJobExpired = $HasPendingJob -and -not $PendingJobOfOtherTenant -and $PendingJobMaxAgeInHours -gt 0 -and $null -ne $PendingJobAgeInHours -and $PendingJobAgeInHours -gt $PendingJobMaxAgeInHours
+    # A job given by -SnapshotJobId was requested explicitly and is never released by its age.
+    $PendingJobExpired = $HasPendingJob -and -not $SnapshotJobId -and -not $PendingJobOfOtherTenant -and $PendingJobMaxAgeInHours -gt 0 -and $null -ne $PendingJobAgeInHours -and $PendingJobAgeInHours -gt $PendingJobMaxAgeInHours
 
     # Records the pending job as failed last attempt and removes it, so it no longer blocks later Start and Collect runs.
     # The published snapshot is unchanged.
@@ -359,7 +360,10 @@ function Save-EntraOpsTenantGovernanceSnapshotJson {
             ErrorDetailsUnavailable     = $false
             IsComplete                  = $false
         } | ConvertTo-Json -Depth 10 | Set-Content -Path $LastAttemptManifestFilePath -Encoding utf8
-        Remove-Item -LiteralPath $PendingJobFilePath -Force
+        # A job given by -SnapshotJobId is only pending in memory and has no state file yet.
+        if (Test-Path -LiteralPath $PendingJobFilePath -PathType Leaf) {
+            Remove-Item -LiteralPath $PendingJobFilePath -Force
+        }
     }
 
     # Releases a pending job that Microsoft Graph has not completed within PendingJobMaxAgeInHours. The job is deleted on

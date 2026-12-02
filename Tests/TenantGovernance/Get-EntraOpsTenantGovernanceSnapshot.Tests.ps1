@@ -437,8 +437,13 @@ Describe 'Save-EntraOpsTenantGovernanceSnapshotJson -SnapshotJobId' {
     }
 
     It 'keeps a job that is not complete yet as the pending job' {
+        # Recent creation time, so the running job is not older than PendingJobMaxAgeInHours.
+        $script:CreatedAt = [datetime]::UtcNow.AddHours(-1).ToString('yyyy-MM-ddTHH:mm:ssZ')
+        Mock Invoke-EntraOpsMsGraphQuery {
+            [PSCustomObject]@{ id = $script:JobId; displayName = 'Pipeline Snapshot'; status = 'running'; createdDateTime = $script:CreatedAt; resources = @('microsoft.entra.conditionalAccessPolicy') }
+        }
         Mock Get-EntraOpsTenantGovernanceSnapshot {
-            [PSCustomObject]@{ SnapshotId = $SnapshotJobId; Status = 'running'; DisplayName = 'Pipeline Snapshot'; CreatedDateTime = '2026-11-29T08:00:00Z'; ResourcesToInclude = @($ResourcesToInclude); ResourceCount = $null; Resources = $null; PollingError = $null }
+            [PSCustomObject]@{ SnapshotId = $SnapshotJobId; Status = 'running'; DisplayName = 'Pipeline Snapshot'; CreatedDateTime = $script:CreatedAt; ResourcesToInclude = @($ResourcesToInclude); ResourceCount = $null; Resources = $null; PollingError = $null }
         }
 
         $null = Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $script:ExportFolder -SnapshotJobId $script:JobId -SkipPrerequisiteCheck
@@ -446,8 +451,23 @@ Describe 'Save-EntraOpsTenantGovernanceSnapshotJson -SnapshotJobId' {
         $PendingJob = Get-Content -LiteralPath $script:PendingJobPath -Raw | ConvertFrom-Json
         $PendingJob.SnapshotJobId | Should -Be $script:JobId
         $PendingJob.LastKnownStatus | Should -Be 'running'
-        $PendingJob.CreatedDateTime.ToUniversalTime().ToString('o') | Should -Be '2026-11-29T08:00:00.0000000Z'
+        $PendingJob.CreatedDateTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') | Should -Be $script:CreatedAt
         Test-Path -LiteralPath $script:ManifestPath | Should -BeFalse
+    }
+
+    It 'never releases the given job by its age' {
+        Mock Invoke-EntraOpsMsGraphQuery {
+            [PSCustomObject]@{ id = $script:JobId; displayName = 'Pipeline Snapshot'; status = 'running'; createdDateTime = '2020-01-01T00:00:00Z'; resources = @('microsoft.entra.conditionalAccessPolicy') }
+        }
+        Mock Get-EntraOpsTenantGovernanceSnapshot {
+            [PSCustomObject]@{ SnapshotId = $SnapshotJobId; Status = 'running'; DisplayName = 'Pipeline Snapshot'; CreatedDateTime = '2020-01-01T00:00:00Z'; ResourcesToInclude = @($ResourcesToInclude); ResourceCount = $null; Resources = $null; PollingError = $null }
+        }
+
+        $null = Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $script:ExportFolder -SnapshotJobId $script:JobId -PendingJobMaxAgeInHours 1 -SkipPrerequisiteCheck
+
+        Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 0 -ParameterFilter { $Method -eq 'DELETE' }
+        (Get-Content -LiteralPath $script:PendingJobPath -Raw | ConvertFrom-Json).SnapshotJobId | Should -Be $script:JobId
+        Test-Path -LiteralPath (Join-Path $script:ExportFolder '.LastAttemptManifest.json') | Should -BeFalse
     }
 
     It 'continues with the pending job of the same Id without reading the job again' {

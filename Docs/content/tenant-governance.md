@@ -343,7 +343,8 @@ from its creation) is released, so it can't keep the snapshot stale: EntraOps de
 Microsoft Graph (best effort), records it in `.LastAttemptManifest.json` with the diagnostic
 `SnapshotJobTimedOut` and removes the pending state. `Collect` then fails, so the stuck job is visible
 in the workflow run; `Start` and `RunAndWait` start a new job instead. The published snapshot is
-unchanged. A pending job of another tenant is never released. Set `PendingJobMaxAgeInHours` to `0` to
+unchanged. A pending job of another tenant, and a job collected with `-SnapshotJobId`, is never
+released by its age. Set `PendingJobMaxAgeInHours` to `0` to
 keep a pending job until it completes or fails.
 
 #### Repair an existing setup
