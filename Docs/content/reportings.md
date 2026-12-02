@@ -637,7 +637,7 @@ links each affected object to the Microsoft Entra admin center and to these repo
 the Findings view, and every result links its rule in the Findings view (`#rule=`); the pack finds the reports
 next to `findings.json` or uses `EntraOps.ReportsPath`. The affected users, groups, service principals and
 Conditional Access policies are listed on Maester's Affected objects page with their EntraOps tier (by default
-since Maester 3.0.0-rc73), and each result shows the settings of the check and its finding exceptions. See the
+since Maester 3.0), and each result shows the settings of the check and its finding exceptions. See the
 [EntraOps Maester Pack](https://github.com/Cloud-Architekt/EntraOps-MaesterPack) repository for its settings and
 results.
 

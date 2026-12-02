@@ -1,7 +1,7 @@
 # Change Log
 All essential changes on EntraOps will be documented in this changelog.
 
-## [1.2.0] - 2026-11-27
+## [1.2.0] - 2026-12-02
 
 ### Added
 - **Findings**: The security checks of the reports are now EntraOps finding rules, evaluated in PowerShell, so the reports, `findings.json` and Maester show the same results. See [Findings and Maester Pack](https://www.entraops.com/docs/reportings/index.html#findings).

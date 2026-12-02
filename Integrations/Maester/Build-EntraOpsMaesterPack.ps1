@@ -160,7 +160,7 @@ $Manifest = [ordered]@{
 if (Test-Path -LiteralPath (Join-Path $OutputPath 'maester-pack.guide.json') -PathType Leaf) { $Manifest.Guide = 'maester-pack.guide.json' }
 if (Test-Path -LiteralPath (Join-Path $OutputPath 'assets/banner.png') -PathType Leaf) { $Manifest.Banner = 'assets/banner.png' }
 
-# The pack's menu in the Maester report (Maester 3.0.0-rc56 or later; older versions ignore it with a warning).
+# The pack's menu in the Maester report (Maester 3.0 or later; older versions ignore it with a warning).
 # The report shows the guide only when the menu has a guide page, so the set-up pages come with the guide.
 $Navigation = [System.Collections.Generic.List[object]]::new()
 $Navigation.Add([ordered]@{ Title = 'Overview'; View = 'pack' })
