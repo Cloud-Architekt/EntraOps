@@ -34,7 +34,8 @@ Describe 'PIM Request Flow role tiers and approvers' {
                             Id = $Role.Id; DisplayName = $Role.Name; ActivationReqMFA = $true; ApprovaltoActivate = [bool]$Role.Approval
                             ActivateApprover = $(if ($Role.Approval) { @('Empty Approvers', 'Twin Approvers') } else { @() })
                             PermanentEligibleAssignmentisExpirationRequired = $false; PermanentActiveAssignmentisExpirationRequired = $true; AssignmentReqMFA = $true
-                        } }
+                        } 
+                    }
                     [ordered]@{ type = 'microsoft.entra.rolesetting'; name = $Role.Name; p = "microsoft.entra.rolesetting/test/$($Role.Name).json"; h = $Hash }
                 })
             Write-TestDataFile "$Root/ConfigurationAnalyzer/data/configuration-analyzer-data.js" 'ENTRAOPS_CONFIGANALYZER_DATA' ([ordered]@{
@@ -66,7 +67,8 @@ Describe 'PIM Request Flow role tiers and approvers' {
                                 & $Assignment $script:Roles.Raised 'ControlPlane' 'Privileged User Management'
                                 & $Assignment $script:Roles.Overwritten 'ManagementPlane' 'Custom Classification' 'RoleDefinitionOverwrites'
                                 & $Assignment $script:Roles.AssignedOnly 'ManagementPlane' 'Groups'
-                            ) }
+                            ) 
+                        }
                         [ordered]@{ objectId = $script:Ids.TwinAdmin; objectType = 'user'; objectUserPrincipalName = 'twin.admin@contoso.com'; objectDisplayName = 'Twin Name'; objectAdminTierLevelName = 'ControlPlane'; classification = @(); roleAssignments = @() }
                         # The empty group has User Access: before, its access tier stood in for its members.
                         [ordered]@{ objectId = $script:Ids.EmptyGroup; objectType = 'group'; objectDisplayName = 'Empty Approvers'; objectAdminTierLevelName = 'UserAccess'; classification = @(); roleAssignments = @() }
@@ -124,6 +126,9 @@ Describe 'PIM Request Flow role tiers and approvers' {
         # The rule names the group in its reason: nobody can approve through it.
         $script:ByKey.approverLowerTier.Reason | Should -BeLike "*The approver group 'Empty Approvers' of the role 'Approved Role' has no members, so nobody can approve through it.*"
         $script:ByKey.approverLowerTier.Reason | Should -Not -BeLike '*could not be resolved*'
+        # Each note is an entry of its own (Notes), and Reason joins them.
+        @($script:ByKey.approverLowerTier.Notes) | Should -Contain "The approver group 'Empty Approvers' of the role 'Approved Role' has no members, so nobody can approve through it."
+        $script:ByKey.approverLowerTier.Reason | Should -Be (@($script:ByKey.approverLowerTier.Notes) -join ' ')
     }
 
     It 'names the least protected member with the start of its object ID when another object has its name' {
@@ -146,5 +151,81 @@ Describe 'PIM Request Flow role tiers and approvers' {
         }
         $Flags.approverLowerTier.Failed | Should -BeFalse
         $Flags.approverUnclassified.Failed | Should -BeTrue
+    }
+
+    It 'records whether a role has a current assignment in the Privileged EAM data' {
+        $script:Tier[$script:Roles.AssignedOnly].roleAssigned | Should -BeTrue
+        # Control Plane in the catalog, without assignments.
+        $script:Tier[$script:Roles.Approved].roleAssigned | Should -BeFalse
+        $script:Tier[$script:Roles.Approved].roleAssignable | Should -BeTrue
+    }
+
+    It 'treats the assignments as unknown when the Privileged EAM data has no Entra ID assignment' {
+        # Privileged EAM data collected without Entra ID (Azure only): no role counts as unassigned.
+        $Root = New-TestReportData -Root (Join-Path $TestDrive 'pim-azure-only')
+        $EamFile = Join-Path $Root 'EamDashboard/data/eam-dashboard-data.js'
+        $Eam = ((Get-Content -LiteralPath $EamFile -Raw) -replace '^window\.ENTRAOPS_EAM_DATA = ', '').Trim().TrimEnd(';') | ConvertFrom-Json -AsHashtable
+        foreach ($Object in $Eam['objects']) { $Object['roleSystem'] = 'Azure' }
+        Write-TestDataFile $EamFile 'ENTRAOPS_EAM_DATA' $Eam
+        $Context = & (Get-Module EntraOps) { param($Root) New-EntraOpsPimRequestFlowFindingContext -ReportData (Import-EntraOpsReportFindingData -ReportPath $Root) } $Root
+        $Flow = @($Context.Flows | Where-Object { $_.path -eq 'activation' -and $_.roleId -eq $script:Roles.Lowered })[0]
+        $Flow.roleTier | Should -Be 'ManagementPlane'
+        $Flow.roleAssigned | Should -BeNullOrEmpty
+        & (Get-Module EntraOps) { param($Flow) Test-EntraOpsPimRoleSettingInScope -Flow $Flow } $Flow | Should -BeTrue
+    }
+
+    It 'evaluates the role settings of Control Plane roles always and of Management Plane roles only with an assignment' {
+        $InScope = & (Get-Module EntraOps) {
+            $Flow = { param($Tier, $Assigned, $Assignable = $true) [pscustomobject]@{ roleTier = $Tier; roleAssigned = $Assigned; roleAssignable = $Assignable } }
+            [ordered]@{
+                ControlPlaneUnassigned     = Test-EntraOpsPimRoleSettingInScope -Flow (& $Flow 'ControlPlane' $false)
+                ManagementPlaneUnassigned  = Test-EntraOpsPimRoleSettingInScope -Flow (& $Flow 'ManagementPlane' $false)
+                ManagementPlaneAssigned    = Test-EntraOpsPimRoleSettingInScope -Flow (& $Flow 'ManagementPlane' $true)
+                ManagementPlaneUnknown     = Test-EntraOpsPimRoleSettingInScope -Flow (& $Flow 'ManagementPlane' $null)
+                ManagementPlaneCpOnly      = Test-EntraOpsPimRoleSettingInScope -Flow (& $Flow 'ManagementPlane' $true) -ControlPlaneOnly
+                UserAccessAssigned         = Test-EntraOpsPimRoleSettingInScope -Flow (& $Flow 'UserAccess' $true)
+                ControlPlaneNotAssignable  = Test-EntraOpsPimRoleSettingInScope -Flow (& $Flow 'ControlPlane' $false $false)
+                # A flow without the new properties (older callers) keeps the tier-only scope.
+                ManagementPlaneWithoutData = Test-EntraOpsPimRoleSettingInScope -Flow ([pscustomobject]@{ roleTier = 'ManagementPlane' })
+            }
+        }
+        $InScope.ControlPlaneUnassigned | Should -BeTrue
+        $InScope.ManagementPlaneUnassigned | Should -BeFalse
+        $InScope.ManagementPlaneAssigned | Should -BeTrue
+        $InScope.ManagementPlaneUnknown | Should -BeTrue
+        $InScope.ManagementPlaneCpOnly | Should -BeFalse
+        $InScope.UserAccessAssigned | Should -BeFalse
+        $InScope.ControlPlaneNotAssignable | Should -BeFalse
+        $InScope.ManagementPlaneWithoutData | Should -BeTrue
+    }
+
+    It 'reviews the approval of Control Plane roles only (EO.3007), also for an assigned Management Plane role' {
+        $Flags = & (Get-Module EntraOps) {
+            foreach ($Tier in 'ControlPlane', 'ManagementPlane') {
+                $Flow = [pscustomobject]@{ path = 'activation'; roleId = '11111111-1111-1111-1111-111111111111'; roleTier = $Tier; roleName = 'Role'; roleAssignable = $true; roleAssigned = $true; approvers = @(); p = @{ ActivationReqMFA = $false; ApprovaltoActivate = $false } }
+                [pscustomobject]@{ Tier = $Tier; Flags = Get-EntraOpsPimRequestFlowFlag -Flow $Flow }
+            }
+        }
+        $ControlPlane = ($Flags | Where-Object Tier -EQ 'ControlPlane').Flags
+        $ManagementPlane = ($Flags | Where-Object Tier -EQ 'ManagementPlane').Flags
+        $ControlPlane.noApprovalActivation.Failed | Should -BeTrue
+        $ManagementPlane.noApprovalActivation.Applies | Should -BeFalse
+        $ManagementPlane.noApprovalActivation.Failed | Should -BeFalse
+        # The other role setting rules still evaluate the assigned Management Plane role.
+        $ManagementPlane.noMfaActivation.Failed | Should -BeTrue
+
+        $Rules = Get-EntraOpsFindingRule | Where-Object { $_.Id -in 'EO.3004', 'EO.3007' }
+        $Rules.Count | Should -Be 2
+        $Rules | ForEach-Object { $_.Investigate | Should -BeTrue; $_.Severity | Should -Be 'Info' }
+    }
+
+    It 'does not evaluate the PIM settings of built-in roles that cannot be assigned' {
+        $Flags = & (Get-Module EntraOps) {
+            # Device Managers (deprecated, cannot be assigned) is Control Plane in the catalog.
+            $Flow = [pscustomobject]@{ path = 'activation'; roleId = '2b499bcd-da44-4968-8aec-78e1674fa64d'; roleTier = 'ControlPlane'; roleName = 'Device Managers'; roleAssignable = $false; roleAssigned = $false; p = @{ ActivationReqMFA = $false; ApprovaltoActivate = $false }; approvers = @() }
+            Get-EntraOpsPimRequestFlowFlag -Flow $Flow
+        }
+        $Flags.noMfaActivation.Applies | Should -BeFalse
+        $Flags.noApprovalActivation.Applies | Should -BeFalse
     }
 }

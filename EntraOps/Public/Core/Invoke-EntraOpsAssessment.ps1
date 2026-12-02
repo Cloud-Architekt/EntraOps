@@ -11,8 +11,8 @@
        (Install-EntraOpsReportingFolder),
     2. connects to Azure and Microsoft Graph (Connect-EntraOps, interactive sign-in by default),
     3. starts a Tenant Governance snapshot (Save-EntraOpsTenantGovernanceSnapshotJson) when the tenant meets
-       its prerequisites (Test-EntraOpsTenantGovernancePrerequisite), or uses a recent one with
-       -TenantGovernanceSnapshotMaxAgeInHours. Otherwise the snapshot is skipped with the next step to prepare
+       its prerequisites (Test-EntraOpsTenantGovernancePrerequisite), uses a recent one with
+       -TenantGovernanceSnapshotMaxAgeInHours, or collects an existing job with -TenantGovernanceSnapshotJobId. Otherwise the snapshot is skipped with the next step to prepare
        the tenant; the cmdlet only changes the tenant to prepare it with -SetupTenantGovernance,
     4. classifies the privileged access (Invoke-EntraOpsPrivilegedEAM) while Microsoft Graph captures the
        snapshot. Unless -RbacSystems or the configuration file selects the RBAC systems, Azure RBAC is skipped
@@ -27,6 +27,13 @@
        ConfigurationAnalyzer.AllowPartialTenantGovernanceSnapshot to false, and
     6. shows a summary of the findings with the paths of the reports and of findings.json, which the EntraOps
        Maester Pack reads.
+
+    While it runs, the progress area of the console shows the phases as a checklist (Initializing, Analyzing RBAC,
+    Collecting Tenant Snapshot, Creating Reports, Finishing) with the step that runs. Only the steps that apply to
+    the run are listed: for example the second pass of the Control Plane scope only on a first run without an
+    earlier Privileged EAM export, and the wait for the snapshot only while Microsoft Graph still captures it. The
+    console output names each phase and step when it starts; the summary repeats the checklist with the duration and
+    result of each step, also when the run stops with an error.
 
     With an interactive sign-in, the delegated permission ConfigurationMonitoring.ReadWrite.All (needed to
     create the snapshot) is only requested, with Microsoft Graph's consent prompt, when the tenant is otherwise
@@ -72,8 +79,10 @@
     working folder is used when it belongs to the tenant (as Connect-EntraOps finds it), otherwise the defaults apply.
 
 .PARAMETER Path
-    EntraOps working folder for the assessment and for the rest of the session (sets $EntraOpsBaseFolder and
-    ENTRAOPS_ROOT). Defaults to the current working folder ($EntraOpsBaseFolder).
+    EntraOps working folder of this run. Defaults to the current working folder ($EntraOpsBaseFolder). After the
+    run, the previous working folder applies again, unless the session continues (-KeepConnection or
+    -AuthenticationType AlreadyAuthenticated): then later cmdlets use this folder (sets $EntraOpsBaseFolder and
+    ENTRAOPS_ROOT).
 
 .PARAMETER ContentRef
     Branch, release tag or commit of the EntraOps repository to install the reporting apps from (alias: -Ref).
@@ -134,6 +143,12 @@
     than this number of hours, and skips the wait. Default is 0: always start a new snapshot. Configuration
     Analyzer accepts a snapshot of this age.
 
+.PARAMETER TenantGovernanceSnapshotJobId
+    Collects this existing snapshot job of the tenant instead of starting a new one, for example a job started by a
+    pipeline or on another computer (Get-EntraOpsTenantGovernanceSnapshotReport lists the recent jobs). A job that
+    is still being captured is waited for like a new one. Not with -SkipTenantGovernanceSnapshot or
+    -TenantGovernanceSnapshotMaxAgeInHours.
+
 .PARAMETER OpenReport
     Opens the EntraOps reporting portal (Reports/index.html) at the end.
 
@@ -141,7 +156,8 @@
     Keeps the Azure and Microsoft Graph connections after the run instead of disconnecting.
 
 .PARAMETER PassThru
-    Returns the result of the assessment (steps, paths and the findings by status and severity). AzureRbac
+    Returns the result of the assessment (steps, paths and the findings by status and severity). Steps lists the
+    phases with their State, Duration and Detail, each with its Steps (Step, State, Duration, Detail). AzureRbac
     tells whether Azure RBAC was classified: Included, NotSelected or Skipped (with Reason and Next).
     TenantGovernanceSnapshot has the Status (Captured, Partial, Reused, Pending, Skipped or Failed), Reason, Next, and
     Setup (Done, Failed or NotPossible with -SetupTenantGovernance).
@@ -167,6 +183,11 @@
 
     Runs the assessment again with the snapshot of the last run when it was captured within the last 24 hours,
     without waiting for a new one.
+
+.EXAMPLE
+    Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -TenantGovernanceSnapshotJobId 20d2409c-c6cc-4436-ab1b-058979dfc715
+
+    Collects the snapshot job that another run started, instead of starting a new snapshot.
 
 .EXAMPLE
     Connect-AzAccount -Identity; Connect-MgGraph -Identity -NoWelcome
@@ -239,6 +260,10 @@ function Invoke-EntraOpsAssessment {
         [System.Int32]$TenantGovernanceSnapshotMaxAgeInHours = 0,
 
         [Parameter(Mandatory = $false)]
+        [ValidatePattern('^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$')]
+        [System.String]$TenantGovernanceSnapshotJobId,
+
+        [Parameter(Mandatory = $false)]
         [switch]$OpenReport,
 
         [Parameter(Mandatory = $false)]
@@ -249,33 +274,75 @@ function Invoke-EntraOpsAssessment {
     )
 
     $ErrorActionPreference = 'Stop'
-    $ProgressId = 4710
-    $Activity = 'EntraOps assessment'
-    $StepCount = 5
-    $WriteStep = {
-        param([int]$Number, [string]$Text)
-        Write-Progress -Id $ProgressId -Activity $Activity -Status "Step $Number/$($StepCount): $Text" -PercentComplete ([math]::Round(($Number - 1) * 100 / $StepCount))
-        Write-Host ''
-        Write-Host "[$Number/$StepCount] $Text" -ForegroundColor Cyan
+    if ($TenantGovernanceSnapshotJobId -and ($SkipTenantGovernanceSnapshot -or $TenantGovernanceSnapshotMaxAgeInHours -gt 0)) {
+        throw '-TenantGovernanceSnapshotJobId collects a snapshot job and can''t be combined with -SkipTenantGovernanceSnapshot or -TenantGovernanceSnapshotMaxAgeInHours.'
     }
-    # mm:ss, or h:mm:ss from one hour on ({0:mm\:ss} alone restarts at 00:00 after an hour).
-    $FormatDuration = {
-        param([timespan]$Span)
-        if ($Span.TotalHours -ge 1) { '{0}:{1:mm\:ss}' -f [math]::Floor($Span.TotalHours), $Span } else { '{0:mm\:ss}' -f $Span }
-    }
+    $FormatDuration = { param([timespan]$Span) Format-EntraOpsAssessmentDuration -Span $Span }
     # The timeout is at least 60 seconds.
     $TimeoutText = "$([math]::Ceiling($TenantGovernanceTimeoutInSeconds / 60)) minutes"
     $StartTime = Get-Date
 
+    #region Phases and steps
+    # The checklist of the progress area and of the summary: the steps that apply to this run, as far as the
+    # parameters tell. The steps refine it once the tenant, the snapshot and the classification are known, for
+    # example the second pass of the Control Plane scope that only a first run needs.
+    $Disconnects = -not $KeepConnection
+    $AssessmentTracker = New-EntraOpsAssessmentTracker -Title "EntraOps assessment$(if ($TenantName) { " · $TenantName" })" -Phases @(
+        @{ Key = 'Initialize'; Name = 'Initializing'; Steps = @(
+                @{ Key = 'Workspace'; Name = 'Initialize the workspace' }
+                @{ Key = 'Connect'; Name = "Sign in$(if ($TenantName) { " to $TenantName" })" }
+                # Shown when the snapshot needs one more consent prompt (setup, or ConfigurationMonitoring.ReadWrite.All).
+                @{ Key = 'SnapshotConsent'; Name = 'Consent to more Microsoft Graph permissions'; Hidden = $true }
+                @{ Key = 'SnapshotRequest'; Name = 'Request the Tenant Governance snapshot' }
+            )
+        }
+        @{ Key = 'Rbac'; Name = 'Analyzing RBAC'; Steps = @(
+                @{ Key = 'RbacPrepare'; Name = 'Prepare the classification templates' }
+                @{ Key = 'ControlPlaneScope'; Name = $(if ($ControlPlaneScopeAction -eq 'Reuse') { 'Reuse the Control Plane scope of an earlier run' } else { 'Collect the initial Control Plane scope' }); Weight = 3 }
+                @{ Key = 'RbacAnalyze'; Name = "Analyze the RBAC systems$(if ($RbacSystems) { " ($($RbacSystems -join ', '))" })"; Weight = 6 }
+                # A first run without an earlier Privileged EAM export: the scope is refined with this run's export.
+                @{ Key = 'ControlPlaneRescope'; Name = 'Re-analyze the Control Plane scope'; Weight = 2; Hidden = ($ControlPlaneScopeAction -eq 'Reuse') }
+                @{ Key = 'RbacReanalyze'; Name = 'Analyze the RBAC systems with the updated Control Plane scope'; Weight = 3; Hidden = ($ControlPlaneScopeAction -eq 'Reuse') }
+            )
+        }
+        @{ Key = 'Snapshot'; Name = 'Collecting Tenant Snapshot'; Detail = $(if ($SkipTenantGovernanceSnapshot) { 'with -SkipTenantGovernanceSnapshot' }); Steps = @(
+                @{ Key = 'SnapshotCollect'; Name = 'Collect the created Tenant Governance snapshot'; Weight = 2; Hidden = [bool]$SkipTenantGovernanceSnapshot }
+            )
+        }
+        @{ Key = 'Reports'; Name = 'Creating Reports'; Steps = @(
+                @{ Key = 'ReportsBase'; Name = $(if ($SkipTenantGovernanceSnapshot) { 'Collect the data and create the reporting apps' } else { "Create the reporting apps that don't need the snapshot" }); Weight = 4 }
+                @{ Key = 'ReportsSnapshot'; Name = 'Create Configuration Analyzer, Access Package Flow and the findings'; Weight = 2; Hidden = [bool]$SkipTenantGovernanceSnapshot }
+            )
+        }
+        @{ Key = 'Finish'; Name = 'Finishing'; Steps = @(
+                @{ Key = 'Disconnect'; Name = $(if (-not $Disconnects) { 'Keep the connection' } elseif ($AuthenticationType -eq 'AlreadyAuthenticated') { 'Clear the EntraOps cache' } else { 'Clear the cache and disconnect' }) }
+            )
+        }
+    )
+    # Only the reports read the snapshot: one step when it is there (or not captured in this run), two while Microsoft
+    # Graph still captures it.
+    $SetReportSteps = {
+        param([bool]$WhileCapturing)
+        Set-EntraOpsAssessmentStep -Key ReportsBase -Name $(if ($WhileCapturing) { "Create the reporting apps that don't need the snapshot" } else { 'Collect the data and create the reporting apps' })
+        Set-EntraOpsAssessmentStep -Key ReportsSnapshot -Hidden:(-not $WhileCapturing)
+    }
+    #endregion
+
+    # Ctrl+C runs no catch block, only finally: the tracker must not outlive a run that stops before the sign-in,
+    # or a later Invoke-EntraOpsPrivilegedEAM of the session reports to it.
+    $Initialized = $false
+    $PreviousWorkingFolder = $null
+    try {
     #region 1. Working folder and reporting apps
-    & $WriteStep 1 'Preparing the EntraOps working folder...'
+    Set-EntraOpsAssessmentStep -Key Workspace -State Running
     if (-not [string]::IsNullOrWhiteSpace($Path)) {
         $Path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path).TrimEnd([char[]]@('/', '\'))
         if (-not (Test-Path -LiteralPath $Path -PathType Container)) {
             New-Item -Path $Path -ItemType Directory -Force | Out-Null
         }
         if ($Path -ne "$Global:EntraOpsBaseFolder".TrimEnd([char[]]@('/', '\'))) {
-            # Cmdlets read $Global:EntraOpsBaseFolder at run time, like Initialize-EntraOpsWorkspace -Path.
+            # Cmdlets read $Global:EntraOpsBaseFolder at run time; restored at the end of the run.
+            $PreviousWorkingFolder = @{ BaseFolder = $Global:EntraOpsBaseFolder; Root = $env:ENTRAOPS_ROOT }
             $Global:EntraOpsBaseFolder = $Path
             $env:ENTRAOPS_ROOT = $Path
         }
@@ -285,6 +352,13 @@ function Invoke-EntraOpsAssessment {
         throw "The EntraOps working folder is not set. Pass -Path or import the module with 'Import-Module EntraOps -Force'."
     }
     Write-Host "  Working folder : $WorkingFolder"
+    # Like Invoke-EntraOpsPrivilegedEAM: without an earlier export of the RBAC systems, a first run refines the
+    # Control Plane scope with its own export (it tells the exact plan when it starts the scope).
+    if (@(Get-ChildItem -LiteralPath (Join-Path $WorkingFolder 'PrivilegedEAM') -Filter '*.json' -File -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1).Count -gt 0) {
+        Set-EntraOpsAssessmentStep -Key ControlPlaneRescope -Hidden
+        Set-EntraOpsAssessmentStep -Key RbacReanalyze -Hidden
+    }
+    $WorkspaceState = 'Done'
     # The configuration of the run (passed, or found in the current or working folder) is read here: its
     # AutomatedEntraOpsUpdate.Repository selects the repository of the reporting apps.
     if ([string]::IsNullOrWhiteSpace($ConfigFilePath)) {
@@ -319,6 +393,7 @@ function Invoke-EntraOpsAssessment {
     elseif (-not (Test-Path -LiteralPath (Join-Path $ReportsFolder 'PrivilegedAssets/js/findings.js') -PathType Leaf)) { 'updated' }
     elseif ($ContentMarker -and $ModuleVersion -and "$($ContentMarker.ContentVersion)" -ne "$ModuleVersion") { 'updated' }
     if (-not $ReportsAction) {
+        $WorkspaceDetail = "reporting apps installed$(if ($ContentMarker.ContentVersion) { " (version $($ContentMarker.ContentVersion))" })"
         Write-Host "  Reporting apps : installed$(if ($ContentMarker.ContentVersion) { " (version $($ContentMarker.ContentVersion))" })"
     } else {
         # Without -ContentRepository, the apps follow the release channel of the deployment.
@@ -338,19 +413,26 @@ function Invoke-EntraOpsAssessment {
             $Installed = Install-EntraOpsReportingFolder @InstallParameters 6>$null
             $SourceText = "$($Installed.Repository)$(if ($Installed.Ref) { " at '$($Installed.Ref)'" })"
             if ($Installed.InstalledFile -gt 0) {
+                $WorkspaceDetail = "reporting apps $ReportsAction$(if ($Installed.ContentVersion) { " (version $($Installed.ContentVersion))" })"
+                if (-not $Installed.Matched) { $WorkspaceState = 'Warning'; $WorkspaceDetail += ", not of version $ModuleVersion" }
                 Write-Host "  Reporting apps : $ReportsAction$(if ($Installed.ContentVersion) { " (version $($Installed.ContentVersion))" }) from $SourceText" -ForegroundColor $(if ($Installed.Matched) { 'Gray' } else { 'Yellow' })
             } else {
+                $WorkspaceState = 'Warning'
+                $WorkspaceDetail = "reporting apps kept, none of version $ModuleVersion available"
                 Write-Host "  Reporting apps : kept$(if ($ContentMarker.ContentVersion) { " (version $($ContentMarker.ContentVersion))" }), no apps of version $ModuleVersion available from $SourceText" -ForegroundColor Yellow
             }
         } catch {
             if ($ReportsAction -eq 'updated') {
                 # The existing apps still work, only without the newest views.
+                $WorkspaceState = 'Warning'
+                $WorkspaceDetail = 'reporting apps could not be updated'
                 Write-Warning "The reporting apps could not be updated: $($_.Exception.Message) Update them later with Install-EntraOpsReportingFolder -Force."
             } else {
                 throw
             }
         }
     }
+    Set-EntraOpsAssessmentStep -Key Workspace -State $WorkspaceState -Detail $WorkspaceDetail
     #endregion
 
     #region Tenant and configuration
@@ -367,9 +449,21 @@ function Invoke-EntraOpsAssessment {
     if ([string]::IsNullOrWhiteSpace($TenantName)) {
         throw 'The tenant is unknown. Pass -TenantName, for example -TenantName contoso.onmicrosoft.com.'
     }
+    $AssessmentTracker.Title = "EntraOps assessment · $TenantName"
+    Set-EntraOpsAssessmentStep -Key Connect -Name "Sign in to $TenantName"
+    $Initialized = $true
     #endregion
+    } catch {
+        # The run stops before the sign-in: nothing to disconnect.
+        Complete-EntraOpsAssessmentTracker -FailureMessage $_.Exception.Message
+        throw
+    } finally {
+        if (-not $Initialized) { Complete-EntraOpsAssessmentTracker }
+    }
 
     $Connected = $false
+    # The error the run stopped with, for the checklist of the steps.
+    $FailureMessage = $null
     $ReportResults = @()
     $Snapshot = [ordered]@{ Status = 'Skipped'; Reason = $null; Next = $null; Setup = $null }
     # What the setup of the Tenant Governance snapshot does, shown in the summary when the tenant isn't ready.
@@ -380,7 +474,7 @@ function Invoke-EntraOpsAssessment {
     $AzureRbac = [ordered]@{ Status = 'Included'; Reason = $null; Next = $null }
     try {
         #region 2. Connect
-        & $WriteStep 2 "Connecting to $TenantName..."
+        Set-EntraOpsAssessmentStep -Key Connect -State Running
         # NoWelcome: its banner, cache details and reminder to disconnect don't apply, the assessment disconnects itself.
         $ConnectParameters = @{
             AuthenticationType = $AuthenticationType
@@ -388,8 +482,38 @@ function Invoke-EntraOpsAssessment {
             NoWelcome          = $true
         }
         if ($ConfigFilePath) { $ConnectParameters.ConfigFilePath = $ConfigFilePath }
+        # Interactive sign-ins open a browser window or ask for a device code: each one says first why it opens and
+        # what it requests.
+        $InteractiveSignIn = $AuthenticationType -in @('UserInteractive', 'DeviceAuthentication')
+        $ManagingTenant = [string]$Config.ManagingTenantId
+        if ($InteractiveSignIn) {
+            Write-Host "  Sign-ins       : $(if ($ManagingTenant) { 'the managing tenant (Azure), then ' })Azure and Microsoft Graph now$(if (-not $SkipTenantGovernanceSnapshot) { '; the Tenant Governance snapshot can need one more consent later' })" -ForegroundColor Gray
+        }
+        $SignInParameters = @{ AuthenticationType = $(if ($AuthenticationType -eq 'DeviceAuthentication') { 'DeviceAuthentication' } else { 'UserInteractive' }); StepKey = 'Connect' }
         try {
-            $null = Connect-EntraOps @ConnectParameters
+            # Connect-EntraOps announces each sign-in before it opens (Write-Output), so its notice comes just in time.
+            Connect-EntraOps @ConnectParameters | ForEach-Object {
+                if (-not $InteractiveSignIn -or $_ -isnot [string]) { return }
+                switch -Wildcard ($_) {
+                    'Pre-authenticating to managing tenant (Azure)*' {
+                        Write-EntraOpsAssessmentSignIn @SignInParameters -Service 'Azure (managing tenant)' -Tenant $ManagingTenant `
+                            -Reason 'resolves the objects of the managing tenant (ManagingTenantId of the configuration) for the cross-tenant classification' `
+                            -AccessText 'the Azure role assignments of your account there; Microsoft Graph of the managing tenant uses this sign-in, without a prompt'
+                    }
+                    'Logging in to Azure*' {
+                        Write-EntraOpsAssessmentSignIn @SignInParameters -Service 'Azure' -Tenant $TenantName `
+                            -Reason 'reads the Azure role assignments (Azure RBAC) and queries Azure Resource Graph for the Control Plane scope' `
+                            -AccessText "the Azure role assignments of your account, Reader on the tenant root management group includes Azure RBAC"
+                    }
+                    'Logging in to Microsoft Graph*' {
+                        Write-EntraOpsAssessmentSignIn @SignInParameters -Service 'Microsoft Graph' -Tenant $TenantName `
+                            -Reason 'reads the objects, role assignments and settings of Entra ID, Intune, Identity Governance, PIM and Defender' `
+                            -Permission @(Get-EntraOpsMsGraphDelegatedScope -Scope Report -Config $Config) `
+                            -Consent "read only; an administrator consents once on behalf of the organization (app 'Microsoft Graph Command Line Tools'), permissions consented before don't prompt again"
+                    }
+                    default { Write-Verbose $_ }
+                }
+            }
         } catch {
             # Without a tenant-wide consent, a first sign-in fails with "Need admin approval" or a declined consent.
             # Connect-EntraOps signs in to Azure first: a failed Microsoft Graph sign-in must not leave Azure connected.
@@ -412,6 +536,7 @@ function Invoke-EntraOpsAssessment {
         $SignedInAccount = [string](Get-AzContext -ErrorAction SilentlyContinue).Account.Id
         if ([string]::IsNullOrWhiteSpace($SignedInAccount)) { $SignedInAccount = [string](Get-MgContext -ErrorAction SilentlyContinue).Account }
         if (-not [string]::IsNullOrWhiteSpace($SignedInAccount)) { Write-Host "  Account        : $SignedInAccount" }
+        Set-EntraOpsAssessmentStep -Key Connect -State Done -Detail $(if ($SignedInAccount) { "as $SignedInAccount" })
         Write-Host "  Tenant         : $TenantName$(if ($ConnectedTenantId) { " ($ConnectedTenantId)" })"
         Write-Host "  Config file    : $(if ($SessionConfigFilePath) { $SessionConfigFilePath } else { 'none, defaults apply' })"
         # The report generation reads EntraOpsConfig.json of the working folder on its own (tenant name, settings of
@@ -465,8 +590,16 @@ function Invoke-EntraOpsAssessment {
         }
         #endregion
 
+        # The choice for the classification of an earlier run is known now.
+        Set-EntraOpsAssessmentStep -Key ControlPlaneScope -Name $(if ($ControlPlaneScopeAction -eq 'Reuse') { 'Reuse the Control Plane scope of an earlier run' } else { 'Collect the initial Control Plane scope' })
+        if ($ControlPlaneScopeAction -eq 'Reuse') {
+            Set-EntraOpsAssessmentStep -Key ControlPlaneRescope -Hidden
+            Set-EntraOpsAssessmentStep -Key RbacReanalyze -Hidden
+        }
+        Set-EntraOpsAssessmentStep -Key RbacPrepare -Name $(if ($ExistingClassificationAction -eq 'Regenerate') { 'Download the latest classification templates' } else { 'Prepare the classification templates' })
+
         #region 3. Start the Tenant Governance snapshot
-        & $WriteStep 3 'Starting the Tenant Governance snapshot...'
+        Set-EntraOpsAssessmentStep -Key SnapshotRequest -State Running
         $SnapshotFolder = Join-Path $WorkingFolder 'TenantGovernance/Snapshots'
         $PendingJobFile = Join-Path $SnapshotFolder '.PendingSnapshotJob.json'
         # A shared working folder (for example <home>/EntraOps) can hold the snapshot or the pending job of another tenant.
@@ -509,6 +642,10 @@ function Invoke-EntraOpsAssessment {
         } elseif ($SkipTenantGovernanceSnapshot) {
             $Snapshot.Reason = 'with -SkipTenantGovernanceSnapshot'
             Write-Host '  Skipped with -SkipTenantGovernanceSnapshot.'
+        } elseif ($TenantGovernanceSnapshotJobId) {
+            $Snapshot.Status = 'Started'
+            $SnapshotOfEarlierRun = $true
+            Write-Host "  Snapshot job $($TenantGovernanceSnapshotJobId) of an earlier run: collecting it after the classification."
         } elseif (Test-Path -LiteralPath $PendingJobFile -PathType Leaf) {
             # A snapshot started earlier (for example by a scheduled run) is collected instead of starting another one.
             $Snapshot.Status = 'Started'
@@ -534,7 +671,11 @@ function Invoke-EntraOpsAssessment {
                     Write-Warning '-SetupTenantGovernance needs an interactive sign-in (-AuthenticationType UserInteractive or DeviceAuthentication). Prepare the tenant with Register-EntraOpsTenantGovernanceServicePrincipal instead.'
                 } else {
                     Write-Host '  Setting up the Tenant Governance snapshot (-SetupTenantGovernance).'
-                    Write-Host '  Consent to Application.ReadWrite.All, AppRoleAssignment.ReadWrite.All and ConfigurationMonitoring.ReadWrite.All for your account (not on behalf of your organization)...'
+                    Set-EntraOpsAssessmentStep -Key SnapshotConsent -State Running -Hidden:$false -Name 'Consent to the Tenant Governance setup'
+                    Write-EntraOpsAssessmentSignIn @SignInParameters -StepKey SnapshotConsent -Service 'Microsoft Graph (more permissions)' -Tenant $TenantName `
+                        -Reason "prepares the tenant for the snapshot (-SetupTenantGovernance): creates the service principal 'Microsoft Tenant Configuration Management', grants it Microsoft Graph read permissions and starts the snapshot" `
+                        -Permission @('Application.ReadWrite.All', 'AppRoleAssignment.ReadWrite.All', 'ConfigurationMonitoring.ReadWrite.All') `
+                        -Consent 'for your account only, not on behalf of your organization; needs a Global Administrator or Privileged Role Administrator (the read permissions of the Microsoft Graph sign-in stay)'
                     $SetupConsentParameters = @{
                         TenantId     = $MgContext.TenantId
                         Scopes       = @(@($MgContext.Scopes) + 'Application.ReadWrite.All' + 'AppRoleAssignment.ReadWrite.All' + 'ConfigurationMonitoring.ReadWrite.All' | Where-Object { $_ } | Select-Object -Unique)
@@ -545,6 +686,7 @@ function Invoke-EntraOpsAssessment {
                     if ($AuthenticationType -eq 'DeviceAuthentication') { $SetupConsentParameters.UseDeviceAuthentication = $true }
                     try {
                         Connect-MgGraph @SetupConsentParameters | Out-Null
+                        Set-EntraOpsAssessmentStep -Key SnapshotConsent -State Done -Detail 'granted for your account'
                         $RegisterParameters = @{ TenantId = $MgContext.TenantId }
                         if ($SnapshotResources.Count -gt 0) { $RegisterParameters.ResourcesToInclude = $SnapshotResources }
                         # Its status lines are shown, its result object isn't part of the output.
@@ -555,6 +697,8 @@ function Invoke-EntraOpsAssessment {
                         Write-Host '  Tenant Governance setup done. Permissions granted just now can take a few minutes to apply.' -ForegroundColor Green
                     } catch {
                         $Snapshot.Setup = 'Failed'
+                        # The consent, or the setup after it, failed: the run goes on without a new snapshot.
+                        Set-EntraOpsAssessmentStep -Key SnapshotConsent -State Warning -Detail "setup failed: $($_.Exception.Message)"
                         Write-Warning "The Tenant Governance setup failed: $($_.Exception.Message) It needs a Global Administrator or Privileged Role Administrator."
                         if (-not (Get-MgContext -ErrorAction SilentlyContinue)) {
                             throw 'The Microsoft Graph connection was lost during the Tenant Governance setup. Run Invoke-EntraOpsAssessment again, with -SkipTenantGovernanceSnapshot to skip the snapshot.'
@@ -568,7 +712,11 @@ function Invoke-EntraOpsAssessment {
             $Prerequisite.UtcmServicePrincipalExists -and @($Prerequisite.MissingUtcmPermissions).Count -eq 0
             $ConsentResult = $null
             if ($OnlyPermissionMissing -and $AuthenticationType -ne 'AlreadyAuthenticated' -and $MgContext) {
-                Write-Host '  Requesting the delegated permission ConfigurationMonitoring.ReadWrite.All to create the snapshot...'
+                Set-EntraOpsAssessmentStep -Key SnapshotConsent -State Running -Hidden:$false -Name 'Consent to ConfigurationMonitoring.ReadWrite.All'
+                Write-EntraOpsAssessmentSignIn @SignInParameters -StepKey SnapshotConsent -Service 'Microsoft Graph (one more permission)' -Tenant $TenantName `
+                    -Reason 'starts the Tenant Governance snapshot: the tenant is prepared, only your sign-in lacks the permission to create snapshots' `
+                    -Permission @('ConfigurationMonitoring.ReadWrite.All') `
+                    -Consent 'for your account; an administrator may have to consent (the read permissions of the Microsoft Graph sign-in stay)'
                 $ConsentParameters = @{
                     TenantId    = $MgContext.TenantId
                     Scopes      = @(@($MgContext.Scopes) + 'ConfigurationMonitoring.ReadWrite.All' | Where-Object { $_ } | Select-Object -Unique)
@@ -581,8 +729,10 @@ function Invoke-EntraOpsAssessment {
                     Connect-MgGraph @ConsentParameters | Out-Null
                     $Prerequisite = Test-EntraOpsTenantGovernancePrerequisite @PrerequisiteParameters
                     $ConsentResult = 'Granted'
+                    Set-EntraOpsAssessmentStep -Key SnapshotConsent -State Done -Detail 'granted'
                 } catch {
                     $ConsentResult = 'Declined'
+                    Set-EntraOpsAssessmentStep -Key SnapshotConsent -State Warning -Detail 'declined or not possible: no new snapshot'
                     Write-Verbose "ConfigurationMonitoring.ReadWrite.All was not granted: $($_.Exception.Message)"
                     if (-not (Get-MgContext -ErrorAction SilentlyContinue)) {
                         throw 'The Microsoft Graph connection was lost while requesting ConfigurationMonitoring.ReadWrite.All. Run Invoke-EntraOpsAssessment again, with -SkipTenantGovernanceSnapshot to skip the snapshot.'
@@ -598,8 +748,8 @@ function Invoke-EntraOpsAssessment {
                     $Snapshot.Status = 'Started'
                     $ResourceTypeCount = @($StartedJob.ResourcesToInclude | Where-Object { $_ }).Count
                     Write-Host "  Snapshot job $(if ($StartedJob.SnapshotJobId) { "$($StartedJob.SnapshotJobId) " })started: Microsoft Graph captures $(if ($ResourceTypeCount) { "$ResourceTypeCount resource types of " })the tenant configuration in the background." -ForegroundColor Green
-                    Write-Host '  Capturing can take a while. The run goes on meanwhile: the classification (step 4) and the reports that' -ForegroundColor Gray
-                    Write-Host "  don't need the snapshot come first, then step 5 waits for it (at most $TimeoutText from now)." -ForegroundColor Gray
+                    Write-Host '  Capturing can take a while. The run goes on meanwhile: the RBAC analysis and the reports that' -ForegroundColor Gray
+                    Write-Host "  don't need the snapshot come first, then the run waits for it (at most $TimeoutText from now)." -ForegroundColor Gray
                 } catch {
                     $Snapshot.Status = 'Failed'
                     $Snapshot.Reason = $_.Exception.Message
@@ -653,10 +803,36 @@ function Invoke-EntraOpsAssessment {
         }
         # For a job of an earlier run: the start of the wait in this run.
         $SnapshotStartedAt = Get-Date
+        switch ($Snapshot.Status) {
+            'Started' {
+                if ($TenantGovernanceSnapshotJobId) {
+                    Set-EntraOpsAssessmentStep -Key SnapshotRequest -State Done -Name 'Use an existing snapshot job' -Detail "job $TenantGovernanceSnapshotJobId"
+                } elseif ($SnapshotOfEarlierRun) {
+                    Set-EntraOpsAssessmentStep -Key SnapshotRequest -State Done -Name 'Use the pending snapshot of an earlier run'
+                } else {
+                    Set-EntraOpsAssessmentStep -Key SnapshotRequest -State Done -Detail "job $(if ($StartedJob.SnapshotJobId) { "$($StartedJob.SnapshotJobId) " })started$(if ($Snapshot.Setup -eq 'Done') { ' after the setup of the tenant' })"
+                }
+                Set-EntraOpsAssessmentStep -Key SnapshotCollect -State Background -Detail 'capturing in the background' -Hidden:$false
+            }
+            'Reused' {
+                Set-EntraOpsAssessmentStep -Key SnapshotRequest -State Done -Name 'Use the recent Tenant Governance snapshot' -Detail $Snapshot.Reason
+                Set-EntraOpsAssessmentStep -Key SnapshotCollect -Hidden
+                Set-EntraOpsAssessmentStep -Key Snapshot -Detail "the snapshot $($Snapshot.Reason) is used"
+            }
+            default {
+                # Skipped or Failed: the reports use the snapshot of the working folder, if any. A snapshot that could not
+                # be started doesn't stop the run: a warning, not a failed step.
+                Set-EntraOpsAssessmentStep -Key SnapshotRequest -State $(if ($Snapshot.Status -eq 'Failed') { 'Warning' } else { 'Skipped' }) -Detail $Snapshot.Reason
+                Set-EntraOpsAssessmentStep -Key SnapshotCollect -Hidden
+                Set-EntraOpsAssessmentStep -Key Snapshot -Detail $(if ($SkipTenantGovernanceSnapshot) { $Snapshot.Reason } else { "no new snapshot$(if ($Snapshot.Reason) { ": $($Snapshot.Reason)" })" })
+            }
+        }
+        & $SetReportSteps ($Snapshot.Status -eq 'Started')
         #endregion
 
         #region 4. Privileged EAM, then collect the snapshot
-        & $WriteStep 4 'Classifying the privileged access (Privileged EAM)...'
+        # Invoke-EntraOpsPrivilegedEAM reports its stages (templates, scope, analysis, second pass) to these steps.
+        Set-EntraOpsAssessmentStep -Key RbacPrepare -State Running
         $EamParameters = @{
             KeepConnection               = $true
             KeepClassificationFiles      = $true
@@ -701,14 +877,26 @@ function Invoke-EntraOpsAssessment {
                 $EamParameters.ClassificationParameterScope = $DefaultClassificationScope
             }
         }
+        # The RBAC systems of the run: passed, configured, or the defaults of Invoke-EntraOpsPrivilegedEAM (which
+        # names them again when it starts the analysis).
+        $AnalyzedRbacSystems = if ($EamParameters.RbacSystems) { $EamParameters.RbacSystems } elseif ($ConfiguredRbacSystems.Count -gt 0) { $ConfiguredRbacSystems } else { @('Azure', 'EntraID', 'IdentityGovernance', 'DeviceManagement', 'ResourceApps') }
+        Set-EntraOpsAssessmentStep -Key RbacAnalyze -Name "Analyze the RBAC systems ($($AnalyzedRbacSystems -join ', '))" -Detail $(if ($AzureRbac.Status -eq 'Skipped') { "Azure skipped: $($AzureRbac.Reason)" })
         $null = Invoke-EntraOpsPrivilegedEAM @EamParameters
+        # The stages Invoke-EntraOpsPrivilegedEAM didn't report (a second pass it didn't plan is hidden) are done.
+        foreach ($Key in 'RbacPrepare', 'ControlPlaneScope', 'RbacAnalyze', 'ControlPlaneRescope', 'RbacReanalyze') {
+            Set-EntraOpsAssessmentStep -Key $Key -State Done -Quiet
+        }
+        $AnalyzeStep = $AssessmentTracker.Phases[1].Steps | Where-Object Key -EQ 'RbacAnalyze'
+        if ($AzureRbac.Status -eq 'Skipped') { $AnalyzeStep.State = 'Warning' }
 
         # Like the reporting pipeline: a partially successful snapshot is analyzed (its stale resource types are
         # marked in the report) unless the configuration file sets this to false.
         $AllowPartialSnapshot = $Global:EntraOpsConfig.ConfigurationAnalyzer.AllowPartialTenantGovernanceSnapshot -ne $false
         # Saves the snapshot when Microsoft Graph has captured it; $true when it is captured.
         $CollectSnapshot = {
-            $null = Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $SnapshotFolder -Operation Collect -SkipPrerequisiteCheck
+            $CollectParameters = @{ ExportFolder = $SnapshotFolder; Operation = 'Collect'; SkipPrerequisiteCheck = $true }
+            if ($TenantGovernanceSnapshotJobId) { $CollectParameters.SnapshotJobId = $TenantGovernanceSnapshotJobId }
+            $null = Save-EntraOpsTenantGovernanceSnapshotJson @CollectParameters
             if (Test-Path -LiteralPath $PendingJobFile -PathType Leaf) { return $false }
             $Manifest = Get-Content -LiteralPath $ManifestFile -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json -ErrorAction SilentlyContinue
             $Snapshot.Status = 'Captured'
@@ -717,21 +905,48 @@ function Invoke-EntraOpsAssessment {
                 # partiallySuccessful: resource types with Microsoft Graph errors keep the files of the previous snapshot.
                 $Snapshot.Status = 'Partial'
                 $StaleCount = @($Manifest.StaleResourceTypes | Where-Object { $_ }).Count
-                $WithErrorsCount = @($Manifest.PublishedWithErrorsResourceTypes | Where-Object { $_ }).Count
+                $WithErrorsTypes = @($Manifest.PublishedWithErrorsResourceTypes | Where-Object { $_ })
+                # Types with the known limitation of the snapshot export need no action: named apart, not counted as errors.
+                $KnownLimitationCount = @($Manifest.KnownLimitationResourceTypes | Where-Object { $_ -and $_ -in $WithErrorsTypes }).Count
+                # Only known limitations (a job status other than partiallySuccessful): count them as errors.
+                if ($KnownLimitationCount -ge $WithErrorsTypes.Count) { $KnownLimitationCount = 0 }
+                $WithErrorsCount = $WithErrorsTypes.Count - $KnownLimitationCount
+                $KnownLimitationText = if ($KnownLimitationCount -gt 0) { " and $KnownLimitationCount with a known limitation of the snapshot export (no action needed)" }
                 $Snapshot.Reason += if ($StaleCount -gt 0) {
                     ", $StaleCount resource type(s) kept from the previous snapshot because of Microsoft Graph errors"
                 } elseif ($WithErrorsCount -gt 0) {
-                    ", resources of $WithErrorsCount resource type(s) could not be exported and are kept from the previous snapshot"
+                    $RetainedTotal = [int](@($Manifest.ResourceTypeStates | ForEach-Object { [int]$_.RetainedResourceCount }) | Measure-Object -Sum).Sum
+                    if ($RetainedTotal -gt 0) {
+                        ", resources of $WithErrorsCount resource type(s) could not be exported and are kept from the previous snapshot$KnownLimitationText"
+                    } else {
+                        ", $WithErrorsCount resource type(s) with references that Microsoft Graph could not resolve$KnownLimitationText"
+                    }
                 } else {
                     ', Microsoft Graph reported errors'
                 }
                 if (-not $AllowPartialSnapshot) {
                     $Snapshot.Reason += '; Configuration Analyzer is skipped (ConfigurationAnalyzer.AllowPartialTenantGovernanceSnapshot is false)'
                 }
-                $Snapshot.Next = "Get-EntraOpsTenantGovernanceSnapshotReport$(if ($Manifest.SnapshotId) { " -SnapshotJobId $($Manifest.SnapshotId)" }) lists the errors"
+                # The manifest keeps the errors, so the report needs no Graph session; a new session can use another working folder.
+                $GraphStays = $KeepConnection -or $AuthenticationType -eq 'AlreadyAuthenticated'
+                $ReportCommand = @(
+                    'Get-EntraOpsTenantGovernanceSnapshotReport'
+                    "-SnapshotFolder '$($SnapshotFolder -replace "'", "''")'"
+                    if (-not $GraphStays) { '-SkipGraphJobDetails' } elseif ($Manifest.SnapshotId) { "-SnapshotJobId $($Manifest.SnapshotId)" }
+                ) -join ' '
+                $Snapshot.Next = "$ReportCommand lists the errors"
             }
             Write-Host "  Tenant Governance snapshot: $($Snapshot.Reason)." -ForegroundColor $(if ($Snapshot.Status -eq 'Partial') { 'Yellow' } else { 'Green' })
+            Set-EntraOpsAssessmentStep -Key SnapshotCollect -State $(if ($Snapshot.Status -eq 'Partial') { 'Warning' } else { 'Done' }) -Detail $Snapshot.Reason
             $true
+        }
+        # The snapshot could not be collected: the reports use the previous one, if any.
+        $FailSnapshot = {
+            param([string]$Message)
+            $Snapshot.Status = 'Failed'
+            $Snapshot.Reason = $Message
+            Set-EntraOpsAssessmentStep -Key SnapshotCollect -State Warning -Detail "failed: $Message"
+            Write-Warning "The Tenant Governance snapshot failed: $Message"
         }
         if ($Snapshot.Status -eq 'Started') {
             # The snapshot can be complete by the end of the classification.
@@ -739,17 +954,18 @@ function Invoke-EntraOpsAssessment {
                 if (-not (& $CollectSnapshot)) {
                     $PendingStatus = try { (Get-Content -LiteralPath $PendingJobFile -Raw | ConvertFrom-Json).LastKnownStatus } catch { $null }
                     Write-Host "  Tenant Governance snapshot: still being captured$(if ($PendingStatus) { " (status $PendingStatus)" })$(if (-not $SnapshotOfEarlierRun) { ", $(& $FormatDuration ((Get-Date) - $SnapshotStartedAt)) since its start" })." -ForegroundColor Gray
+                    Set-EntraOpsAssessmentStep -Key SnapshotCollect -Detail "capturing in the background$(if ($PendingStatus) { " (status $PendingStatus)" })"
                 }
             } catch {
-                $Snapshot.Status = 'Failed'
-                $Snapshot.Reason = $_.Exception.Message
-                Write-Warning "The Tenant Governance snapshot failed: $($Snapshot.Reason)"
+                & $FailSnapshot $_.Exception.Message
             }
+            # Captured (or failed) by now: the reports are created in one step.
+            & $SetReportSteps ($Snapshot.Status -eq 'Started')
         }
         #endregion
 
         #region 5. Report data and findings
-        & $WriteStep 5 'Generating the report data and the findings...'
+        Set-EntraOpsAssessmentStep -Key ReportsBase -State Running
         $ReportingParameters = @{
             EntraOpsRoot                  = $WorkingFolder
             InstallMissingReportingFolder = $true
@@ -770,16 +986,27 @@ function Invoke-EntraOpsAssessment {
             if ($TenantGovernanceSnapshotMaxAgeInHours -gt $SnapshotAgeLimit) { $ReportingParameters.ConfigurationAnalyzerMaxSnapshotAgeHours = $TenantGovernanceSnapshotMaxAgeInHours }
         }
 
+        # The apps of the run, for the detail of a report step. ReportFindings and Findings are finding data, not apps.
+        $ReportAppText = {
+            param($Results)
+            $Generated = @($Results | ForEach-Object App | Where-Object { $_ } | Select-Object -Unique)
+            $Apps = @($Generated | Where-Object { $_ -notin 'ReportFindings', 'Findings' })
+            $WithFindings = $Generated.Count -gt $Apps.Count
+            if ($Apps.Count) { "$($Apps.Count) app(s): $($Apps -join ', ')$(if ($WithFindings) { ', and the findings' })" }
+            elseif ($WithFindings) { 'the findings' }
+        }
         if ($Snapshot.Status -ne 'Started') {
             $ReportResults = @(New-EntraOpsReportingData @ReportingParameters)
+            Set-EntraOpsAssessmentStep -Key ReportsBase -State Done -Detail (& $ReportAppText $ReportResults)
         } else {
             # While Microsoft Graph captures the snapshot: the reports that don't read it.
             Write-Host '  The Tenant Governance snapshot is still being captured: generating the reports that do not need it first.'
             $WithoutSnapshot = $ReportingParameters.Clone()
             foreach ($Name in 'SkipConfigurationAnalyzer', 'SkipAccessPackageFlow', 'SkipFindings') { $WithoutSnapshot[$Name] = $true }
             $ReportResults = @(New-EntraOpsReportingData @WithoutSnapshot)
+            Set-EntraOpsAssessmentStep -Key ReportsBase -State Done -Detail (& $ReportAppText $ReportResults)
 
-            Write-Host ''
+            Set-EntraOpsAssessmentStep -Key SnapshotCollect -State Running
             Write-Host "  Waiting for the Tenant Governance snapshot (at most $TimeoutText from its start)..." -ForegroundColor Cyan
             # $null: the console can't report key presses (for example in a pipeline). The first call discards earlier keys.
             $CanStopWaiting = $null -ne (Test-EntraOpsConsoleKeyPress -Key S)
@@ -787,14 +1014,14 @@ function Invoke-EntraOpsAssessment {
                 Write-Host '  Press S to stop waiting: the reports are then generated without the new snapshot, which the next run collects.' -ForegroundColor Gray
             }
             $StoppedWaiting = $false
-            $ProgressActivity = 'Capturing the Tenant Governance snapshot'
             $Timeout = & $FormatDuration ([timespan]::FromSeconds($TenantGovernanceTimeoutInSeconds))
             try {
                 # Collects first: the snapshot can be complete by the end of these reports, also after the timeout.
                 :WaitForSnapshot while (-not (& $CollectSnapshot) -and ((Get-Date) - $SnapshotStartedAt).TotalSeconds -lt $TenantGovernanceTimeoutInSeconds) {
                     $LastStatus = (Get-Content -LiteralPath $PendingJobFile -Raw | ConvertFrom-Json).LastKnownStatus
                     for ($Second = 0; $Second -lt 15 -and ((Get-Date) - $SnapshotStartedAt).TotalSeconds -lt $TenantGovernanceTimeoutInSeconds; $Second++) {
-                        Write-Progress -Id ($ProgressId + 1) -ParentId $ProgressId -Activity $ProgressActivity -Status ("Status: {0} - {1} elapsed, waiting up to {2}{3}" -f $LastStatus, (& $FormatDuration ((Get-Date) - $SnapshotStartedAt)), $Timeout, $(if ($CanStopWaiting) { ' (S stops waiting)' }))
+                        # The phase of the snapshot shows the wait in the progress area.
+                        Set-EntraOpsAssessmentStep -Key SnapshotCollect -Detail ("status {0} · {1} of at most {2}{3}" -f $LastStatus, (& $FormatDuration ((Get-Date) - $SnapshotStartedAt)), $Timeout, $(if ($CanStopWaiting) { ' · S stops waiting' }))
                         if ($CanStopWaiting -and (Test-EntraOpsConsoleKeyPress -Key S)) {
                             $StoppedWaiting = $true
                             break WaitForSnapshot
@@ -803,36 +1030,68 @@ function Invoke-EntraOpsAssessment {
                     }
                 }
             } catch {
-                $Snapshot.Status = 'Failed'
-                $Snapshot.Reason = $_.Exception.Message
-                Write-Warning "The Tenant Governance snapshot failed: $($Snapshot.Reason)"
-            } finally {
-                Write-Progress -Id ($ProgressId + 1) -ParentId $ProgressId -Activity $ProgressActivity -Completed
+                & $FailSnapshot $_.Exception.Message
             }
             if ($Snapshot.Status -eq 'Started') {
                 $Elapsed = & $FormatDuration ((Get-Date) - $SnapshotStartedAt)
                 $Snapshot.Status = 'Pending'
                 $Snapshot.Reason = if ($StoppedWaiting) { "waiting was stopped after $Elapsed" } else { "not complete after $Elapsed" }
                 $Snapshot.Next = "$ReRunCommand collects it first"
+                Set-EntraOpsAssessmentStep -Key SnapshotCollect -State Warning -Detail "$($Snapshot.Reason), the next run collects it"
                 Write-Warning "The Tenant Governance snapshot is $(if ($StoppedWaiting) { "not used: waiting was stopped after $Elapsed" } else { "not complete after $Elapsed" }). The reports use the previous snapshot, if any. Microsoft Graph keeps capturing it: $ReRunCommand collects it first."
             }
 
             # With the snapshot (or the previous one): the reports that read it, and the findings of all reports.
-            Write-Host '  Generating Configuration Analyzer, Access Package Flow and the findings...'
+            Set-EntraOpsAssessmentStep -Key ReportsSnapshot -State Running
             $WithSnapshot = $ReportingParameters.Clone()
             foreach ($Name in 'SkipTierBreachAnalyzer', 'SkipEamDashboard', 'SkipPrivilegedAssets', 'SkipAccessPathMap', 'SkipClassificationExplorer', 'SkipPrivilegeHistory') { $WithSnapshot[$Name] = $true }
-            $ReportResults += @(New-EntraOpsReportingData @WithSnapshot)
+            $SnapshotReportResults = @(New-EntraOpsReportingData @WithSnapshot)
+            $ReportResults += $SnapshotReportResults
+            Set-EntraOpsAssessmentStep -Key ReportsSnapshot -State Done -Detail (& $ReportAppText $SnapshotReportResults)
         }
         #endregion
+    } catch {
+        $FailureMessage = $_.Exception.Message
+        throw
     } finally {
-        Write-Progress -Id $ProgressId -Activity $Activity -Completed
         if ($Connected -and -not $KeepConnection) {
+            Set-EntraOpsAssessmentStep -Key Disconnect -State Running
             if ($AuthenticationType -eq 'AlreadyAuthenticated') {
                 # The connections belong to the caller (for example later steps of a pipeline): only the cached tenant data is removed.
-                try { Clear-EntraOpsCache -CacheType All | Out-Null } catch { Write-Warning "Failed to clear the EntraOps cache: $($_.Exception.Message)" }
+                try {
+                    Clear-EntraOpsCache -CacheType All | Out-Null
+                    Set-EntraOpsAssessmentStep -Key Disconnect -State Done -Detail 'the connections of the caller stay'
+                } catch {
+                    Set-EntraOpsAssessmentStep -Key Disconnect -State Warning -Detail 'the cache could not be cleared'
+                    Write-Warning "Failed to clear the EntraOps cache: $($_.Exception.Message)"
+                }
             } else {
-                Disconnect-EntraOps -ClearEntraOpsCache All -ErrorAction SilentlyContinue | Out-Null
+                # An error here must not hide the error the run stopped with, nor keep the tracker.
+                try {
+                    Disconnect-EntraOps -ClearEntraOpsCache All -ErrorAction SilentlyContinue | Out-Null
+                    Set-EntraOpsAssessmentStep -Key Disconnect -State Done
+                } catch {
+                    Set-EntraOpsAssessmentStep -Key Disconnect -State Warning -Detail 'the session could not be disconnected'
+                    Write-Warning "Failed to disconnect the EntraOps session: $($_.Exception.Message). Run Disconnect-EntraOps."
+                }
             }
+        } elseif ($Connected) {
+            Set-EntraOpsAssessmentStep -Key Disconnect -State Done -Detail 'with -KeepConnection'
+        } else {
+            Set-EntraOpsAssessmentStep -Key Disconnect -State Skipped -Detail 'not connected'
+        }
+        if ($null -ne $PreviousWorkingFolder -and -not ($Connected -and ($KeepConnection -or $AuthenticationType -eq 'AlreadyAuthenticated'))) {
+            $Global:EntraOpsBaseFolder = $PreviousWorkingFolder.BaseFolder
+            if ([string]::IsNullOrEmpty($PreviousWorkingFolder.Root)) { Remove-Item -Path Env:ENTRAOPS_ROOT -ErrorAction SilentlyContinue } else { $env:ENTRAOPS_ROOT = $PreviousWorkingFolder.Root }
+        }
+        if ($null -ne $FailureMessage) {
+            Complete-EntraOpsAssessmentTracker -FailureMessage $FailureMessage
+            # Where the run stopped: the steps that are done, the one that failed and the ones that didn't run.
+            Write-Host ''
+            Write-Host "  EntraOps assessment of $TenantName stopped after $(& $FormatDuration ((Get-Date) - $StartTime)):" -ForegroundColor Red
+            Write-EntraOpsAssessmentChecklist -Tracker $AssessmentTracker
+        } else {
+            Complete-EntraOpsAssessmentTracker
         }
     }
 
@@ -844,9 +1103,13 @@ function Invoke-EntraOpsAssessment {
     $Rules = if ($FindingsEvaluated -and (Test-Path -LiteralPath $FindingsFile -PathType Leaf)) { @((Get-Content -LiteralPath $FindingsFile -Raw | ConvertFrom-Json -Depth 20).Rules) } else { @() }
     $SeverityOrder = @('Critical', 'High', 'Medium', 'Low', 'Info')
     $FailedRules = @($Rules | Where-Object Status -eq 'Failed' | Sort-Object @{ Expression = { [array]::IndexOf($SeverityOrder, [string]$_.Severity) } }, @{ Expression = { [int]$_.FailedCount }; Descending = $true })
+    # Failed rules that ask for a review of their results (Investigate) are counted apart, as in the reports, the
+    # summary of Save-EntraOpsFindingJson and the Maester Pack; their saved status stays Failed.
+    $InvestigateRules = @($FailedRules | Where-Object { $null -ne $_.PSObject.Properties['Investigate'] -and $_.Investigate -eq $true })
     $FindingSummary = [ordered]@{
-        Rules    = $Rules.Count
-        Failed   = $FailedRules.Count
+        Rules       = $Rules.Count
+        Failed      = $FailedRules.Count - $InvestigateRules.Count
+        Investigate = $InvestigateRules.Count
         Passed   = @($Rules | Where-Object Status -eq 'Passed').Count
         Skipped  = @($Rules | Where-Object Status -eq 'Skipped').Count
         Excluded = @($Rules | Where-Object Status -eq 'Excluded').Count
@@ -854,13 +1117,15 @@ function Invoke-EntraOpsAssessment {
         Severity = [ordered]@{}
     }
     foreach ($Severity in $SeverityOrder) {
-        $FindingSummary.Severity[$Severity] = @($FailedRules | Where-Object Severity -eq $Severity).Count
+        $FindingSummary.Severity[$Severity] = @($FailedRules | Where-Object { $_.Severity -eq $Severity -and $InvestigateRules -notcontains $_ }).Count
     }
 
     Write-Host ''
     Write-Host '═══════════════════════════════════════════════════════════════════════════════' -ForegroundColor Cyan
     Write-Host "  EntraOps assessment of $TenantName  —  $('{0:hh\:mm\:ss}' -f ((Get-Date) - $StartTime))" -ForegroundColor Cyan
     Write-Host '═══════════════════════════════════════════════════════════════════════════════' -ForegroundColor Cyan
+    Write-EntraOpsAssessmentChecklist -Tracker $AssessmentTracker
+    Write-Host ''
     $SnapshotComplete = $Snapshot.Status -in @('Captured', 'Reused')
     Write-Host "  Tenant Governance : $($Snapshot.Status)$(if ($Snapshot.Reason) { " - $($Snapshot.Reason)" })" -ForegroundColor $(if ($SnapshotComplete) { 'Green' } else { 'Yellow' })
     if (-not $SnapshotComplete -and $Snapshot.Next) {
@@ -875,22 +1140,16 @@ function Invoke-EntraOpsAssessment {
         Write-Host "  Findings          : $(if ($FindingsEvaluated) { 'no finding results were saved' } else { 'not evaluated in this run, see the warnings above' })" -ForegroundColor Yellow
     } else {
         $SeverityText = @($SeverityOrder | Where-Object { $FindingSummary.Severity[$_] -gt 0 } | ForEach-Object { "$($FindingSummary.Severity[$_]) $_" }) -join ', '
-        Write-Host "  Findings          : $($FindingSummary.Failed) of $($FindingSummary.Rules) rules failed$(if ($SeverityText) { " ($SeverityText)" }), $($FindingSummary.Passed) passed, $($FindingSummary.Skipped) skipped$(if ($FindingSummary.Excluded) { ", $($FindingSummary.Excluded) excluded" })$(if ($FindingSummary.Error) { ", $($FindingSummary.Error) error(s)" })" -ForegroundColor White
-        foreach ($Rule in @($FailedRules | Select-Object -First 10)) {
-            $Color = if ($Rule.Severity -in @('Critical', 'High')) { 'Red' } elseif ($Rule.Severity -eq 'Medium') { 'Yellow' } else { 'Gray' }
-            Write-Host ("    {0,-8} {1,-9} {2} ({3})" -f $Rule.RuleId, $Rule.Severity, $Rule.Title, $Rule.FailedCount) -ForegroundColor $Color
-        }
-        $HasFindingsView = Test-Path -LiteralPath (Join-Path $WorkingFolder 'Reports/PrivilegedAssets/js/findings.js') -PathType Leaf
-        if ($FailedRules.Count -gt 10) {
-            Write-Host "    ... and $($FailedRules.Count - 10) more: see $(if ($HasFindingsView) { 'Reports/PrivilegedAssets/index.html?view=findings' } else { $FindingsFile })" -ForegroundColor Gray
-        }
+        # The Findings view of Privileged Assets lists the failed rules.
+        Write-Host "  Findings          : $($FindingSummary.Failed) of $($FindingSummary.Rules) rules failed$(if ($SeverityText) { " ($SeverityText)" })$(if ($FindingSummary.Investigate) { ", $($FindingSummary.Investigate) to investigate" }), $($FindingSummary.Passed) passed, $($FindingSummary.Skipped) skipped$(if ($FindingSummary.Excluded) { ", $($FindingSummary.Excluded) excluded" })$(if ($FindingSummary.Error) { ", $($FindingSummary.Error) error(s)" })" -ForegroundColor White
         # Without a designated tier, an object counts as User Access, so the tier rules report most of its privileged
         # assignments: name their share, so a first assessment isn't read as a list of tier breaches only.
         $UnclassifiedRule = $Rules | Where-Object RuleId -eq 'EO.2001' | Select-Object -First 1
         if ($UnclassifiedRule -and $UnclassifiedRule.Status -eq 'Failed' -and [int]$UnclassifiedRule.FailedCount -gt 0) {
-            $ListedResults = @($FailedRules | Select-Object -First 10 | Where-Object RuleId -ne 'EO.2001' | ForEach-Object { @($_.Results) })
-            $UnclassifiedResults = @($ListedResults | Where-Object { "$($_.Instance.AdminTierLevelName)" -eq 'Unclassified' }).Count
-            Write-Host ("  Classification    : {0} privileged object(s) have no designated tier (EO.2001){1}. Classify them" -f $UnclassifiedRule.FailedCount, $(if ($UnclassifiedResults -gt 0) { "; $UnclassifiedResults of the $($ListedResults.Count) results listed above concern them" })) -ForegroundColor Yellow
+            # Results of rules to investigate are no findings, so they don't count here either.
+            $FailedResults = @($FailedRules | Where-Object { $_.RuleId -ne 'EO.2001' -and $InvestigateRules -notcontains $_ } | ForEach-Object { @($_.Results) })
+            $UnclassifiedResults = @($FailedResults | Where-Object { "$($_.Instance.AdminTierLevelName)" -eq 'Unclassified' }).Count
+            Write-Host ("  Classification    : {0} privileged object(s) have no designated tier (EO.2001){1}. Classify them" -f $UnclassifiedRule.FailedCount, $(if ($UnclassifiedResults -gt 0) { "; $UnclassifiedResults of the $($FailedResults.Count) results of the failed rules concern them" })) -ForegroundColor Yellow
             Write-Host '                      (Object Classification File or tier attributes, see EO.2001) for exact tier findings.' -ForegroundColor Gray
         }
         # Rules whose evaluation failed: not a finding, but their result is unknown.
@@ -931,6 +1190,7 @@ function Invoke-EntraOpsAssessment {
         [pscustomobject]@{
             TenantName               = $TenantName
             WorkingFolder            = $WorkingFolder
+            Steps                    = @(Get-EntraOpsAssessmentStepSummary -Tracker $AssessmentTracker)
             TenantGovernanceSnapshot = [pscustomobject]$Snapshot
             AzureRbac                = [pscustomobject]$AzureRbac
             Reports                  = @($ReportResults.App)

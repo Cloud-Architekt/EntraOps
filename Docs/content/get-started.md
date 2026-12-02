@@ -277,16 +277,43 @@ Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -OpenReport
 
 | Step                    | What runs                                                                                                                                                                                                                                                       |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1. Working folder       | Installs the reporting apps into the [working folder](#working-folder) when they are missing, and updates apps of another version than the module or without the Findings view (`Install-EntraOpsReportingFolder`, generated data is kept). By default the apps of the module version: from the repository clone of the module, otherwise the newest commit of `main` with the module version; without such apps, existing apps are kept (missing apps come from the branch head, with a warning). `-ContentRef` and `-ContentRepository` select the content, for example `-ContentRepository EntraOps-Insiders -ContentRef <branch>` for an Insiders build; without `-ContentRepository`, `AutomatedEntraOpsUpdate.Repository` of the configuration file selects the repository when the apps are installed or updated (apps of the module version are kept: after a change of the setting, run `Install-EntraOpsReportingFolder -Force` or pass `-ContentRepository`). `-Path` selects another folder. |
+| 1. Working folder       | Installs the reporting apps into the [working folder](#working-folder) when they are missing, and updates apps of another version than the module or without the Findings view (`Install-EntraOpsReportingFolder`, generated data is kept). By default the apps of the module version: from the repository clone of the module, otherwise the newest commit of `main` with the module version; without such apps, existing apps are kept (missing apps come from the branch head, with a warning). `-ContentRef` and `-ContentRepository` select the content, for example `-ContentRepository EntraOps-Insiders -ContentRef <branch>` for an Insiders build; without `-ContentRepository`, `AutomatedEntraOpsUpdate.Repository` of the configuration file selects the repository when the apps are installed or updated (apps of the module version are kept: after a change of the setting, run `Install-EntraOpsReportingFolder -Force` or pass `-ContentRepository`). `-Path` selects another folder for this run; afterwards the previous working folder applies again, unless the session continues (`-KeepConnection`, `-AuthenticationType AlreadyAuthenticated`). |
 | 2. Sign-in              | `Connect-EntraOps`, interactive by default (`-AuthenticationType UserInteractive`, `DeviceAuthentication` or `AlreadyAuthenticated`). The configuration file it uses (`-ConfigFilePath` or the `EntraOpsConfig.json` it finds) applies to all steps.          |
-| 3. Tenant Governance    | Starts a snapshot when the tenant meets its [prerequisites](../tenant-governance/index.html), otherwise skips it with the next step. Microsoft Graph captures the snapshot in the background while steps 4 and 5 run. Only `-SetupTenantGovernance` changes the tenant to prepare it. `-TenantGovernanceSnapshotMaxAgeInHours` uses a recent snapshot instead of a new one. |
+| 3. Tenant Governance    | Starts a snapshot when the tenant meets its [prerequisites](../tenant-governance/index.html), otherwise skips it with the next step. Microsoft Graph captures the snapshot in the background while steps 4 and 5 run. Only `-SetupTenantGovernance` changes the tenant to prepare it. `-TenantGovernanceSnapshotMaxAgeInHours` uses a recent snapshot of the working folder instead of a new one, `-TenantGovernanceSnapshotJobId` collects an existing snapshot job (for example one a pipeline started). |
 | 4. Privileged EAM       | `Invoke-EntraOpsPrivilegedEAM -KeepClassificationFiles` while Microsoft Graph captures the snapshot. When the working folder has the classification of an earlier run of the tenant, an interactive run asks once after the sign-in: reuse the templates and the Control Plane scope (default when the scope is less than 24 hours old), reuse the templates and refresh the scope (default otherwise), or download the latest templates and refresh the scope. `-ExistingClassificationAction` and `-ControlPlaneScopeAction` choose without asking; unattended runs reuse the templates and refresh the scope. Without Azure access, Azure RBAC is skipped unless `-RbacSystems` or the configuration file selects it. |
 | 5. Reports and findings | `New-EntraOpsReportingData` generates the data of all reporting apps and `Reports/Findings/data/findings.json`. While the snapshot is still being captured, the reports that don't need it come first; then the cmdlet waits for the snapshot (timeout `-TenantGovernanceTimeoutInSeconds`, default 15 minutes from its start; press S to stop waiting) and generates Configuration Analyzer, Access Package Flow and the findings. Like the reporting workflow, a partially successful snapshot (summary `Partial`) is analyzed, with the resource types that Microsoft Graph couldn't capture kept from the previous snapshot and marked stale; `ConfigurationAnalyzer.AllowPartialTenantGovernanceSnapshot: false` turns this off. |
 
-The cmdlet ends with a summary: the snapshot status with the next step when it was skipped, the failed rules by
-severity (with the share of results that concern objects without a designated tier, see `EO.2001`), the paths of the reporting portal and of `findings.json`, and the Maester commands. It disconnects at
-the end (`-KeepConnection` keeps the session; with `-AuthenticationType AlreadyAuthenticated` the connections
-belong to the caller and stay, only the EntraOps cache is cleared) and returns the result with `-PassThru`.
+While it runs, the progress area of the console shows the phases of the run as a checklist, with the step that
+runs and the elapsed time:
+
+```text
+EntraOps assessment · contoso.onmicrosoft.com   Phase 2/5 Analyzing RBAC · 06:41 elapsed
+  ✓ Initializing                done in 00:38
+  ► Analyzing RBAC              3/5 Analyze the RBAC systems (Azure, EntraID, IdentityGovernance, DeviceManagement, ResourceApps)
+  ◐ Collecting Tenant Snapshot  Collect the created Tenant Governance snapshot · capturing in the background
+  ○ Creating Reports            Create the reporting apps that don't need the snapshot · Create Configuration Analyzer, ...
+  ○ Finishing                   Clear the cache and disconnect
+```
+
+Only the steps that apply to the run are listed: the second pass of the Control Plane scope (re-analyze the scope,
+then analyze the RBAC systems with the updated scope) only for a first run without an earlier Privileged EAM
+export, the wait for the snapshot only while Microsoft Graph still captures it, and a skipped or reused snapshot as
+one line. The console output names each phase and step when it starts (`[2/5] Analyzing RBAC`, `► Collect the
+initial Control Plane scope`), followed by its output. Without a console that shows progress, for example in a
+pipeline, these lines and the summary remain.
+
+An interactive run can open several prompts: the sign-in to Azure and to Microsoft Graph, and later a consent for
+the Tenant Governance snapshot (`ConfigurationMonitoring.ReadWrite.All`, or the permissions of
+`-SetupTenantGovernance`). Before each one, the console shows a numbered block with the reason, the requested
+permissions and who consents, and the progress area shows the step as waiting for that sign-in.
+
+The cmdlet ends with a summary: the checklist of the steps with their duration and result, the snapshot status with
+the next step when it was skipped, the failed rules by severity (with the share of results that concern objects
+without a designated tier, see `EO.2001`), the paths of the reporting portal and of `findings.json`, and the Maester
+commands. When the run stops with an error, the checklist shows the step that failed and the steps that didn't run.
+It disconnects at the end (`-KeepConnection` keeps the session; with `-AuthenticationType AlreadyAuthenticated` the
+connections belong to the caller and stay, only the EntraOps cache is cleared) and returns the result with
+`-PassThru`, the steps included (`Steps`).
 
 ```powershell
 Install-MtPack Cloud-Architekt/EntraOps-MaesterPack
@@ -301,6 +328,13 @@ The snapshot needs the Microsoft Tenant Configuration Management service princip
 With an interactive sign-in, the cmdlet requests this delegated permission (with the consent prompt of Microsoft
 Graph) only when the tenant is otherwise prepared. Without a snapshot, Configuration Analyzer, PIM Request Flow and
 Access Package Flow and their findings are skipped; `-SkipTenantGovernanceSnapshot` skips it on purpose.
+
+| Snapshot option                              | What the run does                                                                                                                                                                 |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| (none)                                       | Starts a new snapshot. A pending job of an earlier run (`TenantGovernance/Snapshots/.PendingSnapshotJob.json`) is collected instead.                                              |
+| `-TenantGovernanceSnapshotMaxAgeInHours <n>` | Uses the snapshot of the working folder when it is younger than `n` hours, without a new snapshot and without waiting; Configuration Analyzer accepts a snapshot of this age.     |
+| `-TenantGovernanceSnapshotJobId <id>`        | Collects this snapshot job of the tenant, also one that another run or computer started; a job that is still being captured is waited for. `Get-EntraOpsTenantGovernanceSnapshotReport` lists the recent jobs. |
+| `-SkipTenantGovernanceSnapshot`              | Neither starts nor collects a snapshot. The reports use the snapshot of the working folder, if any, within the age limit of Configuration Analyzer (30 hours by default).         |
 
 To prepare the tenant in the same run, a Global Administrator or Privileged Role Administrator adds
 `-SetupTenantGovernance`. One consent prompt requests `Application.ReadWrite.All`,

@@ -48,7 +48,7 @@ function Get-EntraOpsAccessPackageFlowFlag {
         against the EAM data counts as User Access for display only, and a policy without a resolved approver is
         not in their scope (the rules name the number of such policies in their reason). A policy with resolved and
         unresolved approvers is compared by its resolved approvers; the rules name the unresolved ones in their reason. Tiers are compared by
-        admin tier level: Management and Workload Plane are both Tier 1 (like EO.1001 and EO.1002). The access drift flags (unauthorizedAccess,
+        admin tier level: Management and Workload Plane are both Tier 1 (like EO.1001 and EO.1003). The access drift flags (unauthorizedAccess,
         missingAccess) use the drift of the privileged targets (target.drift, newest snapshot only); their
         rules evaluate the privileged resources instead (Get-EntraOpsAccessPackageFlowDriftEvaluation).
         unclassifiedTarget applies to policies with target groups without role assignments (their tier comes from the
@@ -218,7 +218,11 @@ function Invoke-EntraOpsAccessPackageFlowFindingRule {
                 $null = $EmptyGroupFlowIds.Add("$($Flow.id)")
                 "Approver group $($Groups -join ', ') of the policy '$($Flow.accessPackageName) / $($Flow.name)' $(if ($Groups.Count -eq 1) { 'has' } else { 'have' }) no members, so nobody can approve through $(if ($Groups.Count -eq 1) { 'it' } else { 'them' })$(if ($null -eq (Get-EntraOpsAccessPackageFlowApprovalTier -Flow $Flow)) { '; the policy has no other resolved approver and was not evaluated.' } elseif ($Flow.checks[$Rule.Key].Applies) { '; the policy is compared by its other approvers.' } else { '.' })"
             })
-        if ($EmptyGroups.Count -gt 0) { [pscustomobject]@{ NoteOnly = $true; Note = "$(@($EmptyGroups | Select-Object -First 5) -join ' ')$(if ($EmptyGroups.Count -gt 5) { " $($EmptyGroups.Count - 5) more policies have approver groups without members." })" } }
+        if ($EmptyGroups.Count -gt 0) {
+            # One note per policy (Notes of the rule result), at most five and the number of the others.
+            $More = if ($EmptyGroups.Count -gt 5) { "$($EmptyGroups.Count - 5) more policies have approver groups without members." }
+            [pscustomobject]@{ NoteOnly = $true; Note = @(@($EmptyGroups | Select-Object -First 5) + @($More | Where-Object { $_ })) }
+        }
         $NoApprover = @($NoApprover | Where-Object { -not $EmptyGroupFlowIds.Contains("$($_.id)") })
         # Policies the live access package data does not have, with user or group approvers the snapshot names
         # without an ID: their approvers cannot be resolved until the live data has the policy.
@@ -250,7 +254,8 @@ function Invoke-EntraOpsAccessPackageFlowFindingRule {
                 if ($NotResolved.Count -gt 0) { "$($NotResolved.Count) approver(s) of the policy '$($Flow.accessPackageName) / $($Flow.name)' could not be resolved against the Privileged EAM data and are not evaluated: $(Join-EntraOpsFindingName $NotResolved)." }
             })
         if ($Incomplete.Count -gt 0) {
-            [pscustomobject]@{ NoteOnly = $true; Note = "$(@($Incomplete | Select-Object -First 5) -join ' ')$(if ($Incomplete.Count -gt 5) { " $($Incomplete.Count - 5) more policies have approvers that could not be resolved." })" }
+            $More = if ($Incomplete.Count -gt 5) { "$($Incomplete.Count - 5) more policies have approvers that could not be resolved." }
+            [pscustomobject]@{ NoteOnly = $true; Note = @(@($Incomplete | Select-Object -First 5) + @($More | Where-Object { $_ })) }
         }
     }
     foreach ($Flow in $Context.Flows) {

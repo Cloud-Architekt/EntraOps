@@ -16,7 +16,7 @@
     // The catalog entries of the rules below (FindingRules.json, Area PrivilegedAssets), only used when the data
     // file has no findings block (older data files) and therefore carries no rule metadata.
     var RULES = [
-        { key: "tierBreach", id: "EO.1002", title: "Object tier below role assignments", severity: "High", category: "TierBoundaries" },
+        { key: "tierBreach", id: "EO.1003", title: "Object tier below role assignments", severity: "High", category: "TierBoundaries" },
         { key: "ownerLowerTier", id: "EO.1004", title: "Owner with lower tier", severity: "High", category: "TierBoundaries" },
         { key: "ownsHigherTier", id: "EO.1005", title: "Owns higher-tier object", severity: "High", category: "TierBoundaries" },
         { key: "parentLowerTier", id: "EO.1007", title: "Identity parent with lower tier", severity: "Medium", category: "TierBoundaries" },
@@ -26,7 +26,7 @@
         { key: "deviceNotPaw", id: "EO.4007", title: "Owns non-PAW devices", severity: "Medium", category: "AccountProtection" },
         { key: "pawMissing", id: "EO.4008", title: "No associated PAW", severity: "Medium", category: "AccountProtection" },
         { key: "workAccountMissing", id: "EO.4009", title: "No associated work account", severity: "Low", category: "AccountProtection" },
-        { key: "foreign", id: "EO.4010", title: "Role assignment of a principal managed by another tenant", severity: "Info", category: "AccountProtection" },
+        { key: "foreign", id: "EO.4010", title: "Role assignment of a principal managed by another tenant", severity: "Info", category: "AccountProtection", investigate: true },
         { key: "sponsorMissing", id: "EO.5003", title: "No sponsor", severity: "Medium", category: "WorkloadIdentities" }
     ];
 
@@ -103,8 +103,9 @@
         if (object.objectType === "user" && needed <= 1) {
             var paw = (object.associatedPawDevice || []).map(function (id) { return String(id).toLowerCase(); });
             if ((object.ownedDevices || []).some(function (id) { return paw.indexOf(String(id).toLowerCase()) < 0; })) found.push("deviceNotPaw");
-            if (needed === 0 && !paw.length) found.push("pawMissing");
-            if (subType === "member" && !(object.associatedWorkAccount || []).length) found.push("workAccountMissing");
+            // A user of another tenant has its PAW and work account in its home tenant (EO.4010/EO.4011 report it).
+            if (needed === 0 && !paw.length && !object.isForeign) found.push("pawMissing");
+            if (subType === "member" && !(object.associatedWorkAccount || []).length && !object.isForeign) found.push("workAccountMissing");
         }
         if (object.onPremSynchronized && needed === 0) found.push("hybridPrivileged");
         // "Conflict" (a role-assignable group in a restricted management administrative unit) is protected by the role-assignable group.
@@ -130,8 +131,8 @@
             case "parentLowerTier": return Boolean(object.identityParent);
             case "sponsorMissing": return subType.indexOf("agent") === 0 && subType !== "agentidentityblueprint" && subType !== "agentidentityblueprintprincipal";
             case "deviceNotPaw": return isUser && needed <= 1;
-            case "pawMissing": return isUser && needed === 0;
-            case "workAccountMissing": return isUser && needed <= 1 && subType === "member";
+            case "pawMissing": return isUser && needed === 0 && !object.isForeign;
+            case "workAccountMissing": return isUser && needed <= 1 && subType === "member" && !object.isForeign;
             case "hybridPrivileged": return needed === 0;
             case "restrictedManagementGap": return restrictedManagementScope(object) && needed <= 1;
             case "foreign": return !object.isMicrosoftFirstParty;

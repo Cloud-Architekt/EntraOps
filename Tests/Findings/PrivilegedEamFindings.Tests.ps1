@@ -130,6 +130,9 @@ Describe 'Privileged EAM findings' {
             New-TestObject 31 'user' 'Member' 'ControlPlane' @(& $Member 'Global Administrator' 30)
             New-TestObject 32 'group' 'Role-assignable' 'ControlPlane' @(New-TestAssignment 'Privileged Role Administrator' 'ControlPlane' @{ RoleDefinitionId = 'rd-Privileged Role Administrator'; PIMAssignmentType = 'Permanent' })
             New-TestObject 33 'user' 'Member' 'ControlPlane' @(& $Member 'Privileged Role Administrator' 32)
+            # A second permanent member and a member of a nested group: one result for group 32, with both in the evidence.
+            New-TestObject 42 'user' 'Member' 'ControlPlane' @(& $Member 'Privileged Role Administrator' 32)
+            New-TestObject 43 'user' 'Member' 'ControlPlane' @(New-TestAssignment 'Privileged Role Administrator' 'ControlPlane' @{ RoleDefinitionId = 'rd-Privileged Role Administrator'; RoleAssignmentType = 'Transitive'; RoleAssignmentSubType = 'Nested Permanent group member'; PIMAssignmentType = 'Permanent'; TransitiveByObjectId = (Get-TestId 32); TransitiveByObjectDisplayName = 'Group 32'; TransitiveByNestingObjectIds = @((Get-TestId 32), (Get-TestId 44)); TransitiveByNestingObjectDisplayNames = @('Group 32', 'Group 44') })
             # A custom role assigned to a group: one principal, not the group and each member.
             New-TestObject 34 'group' 'Role-assignable' 'ControlPlane' @(New-TestAssignment 'Custom Group CP' 'ControlPlane' @{ RoleType = 'CustomRole' })
             New-TestObject 35 'user' 'Member' 'ControlPlane' @(New-TestAssignment 'Custom Group CP' 'ControlPlane' @{ RoleType = 'CustomRole'; RoleAssignmentType = 'Transitive'; TransitiveByObjectId = (Get-TestId 34) })
@@ -150,7 +153,16 @@ Describe 'Privileged EAM findings' {
 
         $Results = @{}
         foreach ($Result in Invoke-EntraOpsFindingEvaluation -Area PrivilegedEAM, PrivilegedAssets -ImportPath $Root -ReportPath (Join-Path $TestDrive 'noreports') -WarningAction SilentlyContinue) { $Results[$Result.Key] = $Result }
-        @($Results['permanentControlPlaneMembership'].Results.Instance.ObjectId) | Should -Be @((Get-TestId 33))
+        # One result per Control Plane role of a group: the group, with its permanent members (also nested) in the evidence.
+        $Membership = @($Results['permanentControlPlaneMembership'].Results)
+        @($Membership.Instance.ObjectId) | Should -Be @((Get-TestId 32))
+        $Membership[0].Instance.ObjectType | Should -Be 'group'
+        $Membership[0].Evidence.PermanentMemberCount | Should -Be 3
+        @($Membership[0].Evidence.PermanentMembers.ObjectId) | Should -Be @((Get-TestId 33), (Get-TestId 42), (Get-TestId 43))
+        ($Membership[0].Evidence.PermanentMembers | Where-Object ObjectId -eq (Get-TestId 43)).NestedThrough | Should -Be 'Group 32 > Group 44'
+        $Membership[0].Message | Should -BeLike "Group '*' grants the Control Plane role 'Privileged Role Administrator' (EntraID) permanently to 3 permanent member(s): *"
+        # The result is the role assignment of the group (its ID in the EAM Dashboard).
+        $Membership[0].Evidence.RoleAssignmentInstanceId | Should -Not -BeNullOrEmpty
         $Custom = $Results['customRoleControlPlane'].Results | Where-Object { $_.Instance.DisplayName -eq 'Custom Group CP' }
         $Custom.Message | Should -BeLike '*is assigned to 1 principal(s).'
         $Custom.Evidence.ObjectIds | Should -Be @((Get-TestId 34))
@@ -226,7 +238,7 @@ Describe 'Privileged EAM findings' {
         }
     }
 
-    It 'names the object tier, the higher assignment tier and the roles of a tier breach (EO.1002)' {
+    It 'names the object tier, the higher assignment tier and the roles of a tier breach (EO.1003)' {
         $Root = Join-Path $TestDrive 'tier-breach-message'
         New-Item -ItemType Directory -Path "$Root/EntraID" -Force | Out-Null
         ConvertTo-Json -Depth 10 -InputObject @(
@@ -237,7 +249,7 @@ Describe 'Privileged EAM findings' {
         $Result.Results[0].Evidence.CausingRoles | Should -Be @("'Global Administrator' (EntraID)")
     }
 
-    It 'names the roles of each more privileged tier apart in a tier breach (EO.1002)' {
+    It 'names the roles of each more privileged tier apart in a tier breach (EO.1003)' {
         $Root = Join-Path $TestDrive 'tier-breach-mixed-tiers'
         New-Item -ItemType Directory -Path "$Root/EntraID" -Force | Out-Null
         ConvertTo-Json -Depth 10 -InputObject @(
@@ -299,8 +311,9 @@ Describe 'Privileged EAM findings' {
         @{ Key = 'unclassifiedAssignment'; Evaluated = 26; Failed = 1; Objects = @(2) }
         # The PIM activation of Global Administrator is not evaluated (its eligible assignment is).
         @{ Key = 'permanentControlPlaneAssignment'; Evaluated = 7; Failed = 2; Objects = @(1, 1) }
-        # Group Role C (permanent member, eligible group assignment) is no standing access.
-        @{ Key = 'permanentControlPlaneMembership'; Evaluated = 3; Failed = 1; Objects = @(1) }
+        # One instance per Control Plane role of a group: Group Role C (permanent member, eligible group assignment)
+        # is no standing access, so only group 10 (Group Role A) is reported.
+        @{ Key = 'permanentControlPlaneMembership'; Evaluated = 3; Failed = 1; Objects = @(10) }
         # Reader (User Access) at the tenant root management group is not in the scope of azureRootScopeAssignment.
         @{ Key = 'azureRootScopeAssignment'; Evaluated = 4; Failed = 2; Objects = @(1, 14) }
         @{ Key = 'privilegedWorkloadOwner'; Evaluated = 3; Failed = 1; Objects = @(9) }

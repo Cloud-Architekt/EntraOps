@@ -99,7 +99,7 @@ Describe 'Get-EntraOpsFindingRule' {
     }
 
     It 'filters by area, ID and key' {
-        @(Get-EntraOpsFindingRule -Area TierBreach).Id | Should -Be @('EO.1001', 'EO.1003')
+        @(Get-EntraOpsFindingRule -Area TierBreach).Id | Should -Be @('EO.1001', 'EO.1002')
         @(Get-EntraOpsFindingRule -Id 'EO.300*').Count | Should -Be 9
         @(Get-EntraOpsFindingRule -Category Drift).Key | Should -Be @('newControlPlaneAccess', 'tierBreachIncrease', 'newDelegatedPrivilegedPermission')
         @(Get-EntraOpsFindingRule -Category AccessGovernance).Key | Should -Be @('noApproval', 'broadRequestor', 'unauthorizedAccess', 'missingAccess', 'accessPackageExpiration', 'accessPackageAccessReview')

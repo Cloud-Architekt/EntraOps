@@ -85,7 +85,6 @@
         "microsoft.entra.groupLifecyclePolicy",
         "microsoft.entra.namedLocationPolicy",
         "microsoft.entra.roleDefinition",
-        "microsoft.entra.roleEligibilityScheduleRequest",
         "microsoft.entra.roleSetting",
         "microsoft.entra.securityDefaults",
         "microsoft.entra.socialIdentityProvider",

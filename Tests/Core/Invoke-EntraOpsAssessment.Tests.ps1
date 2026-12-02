@@ -378,21 +378,72 @@ Describe 'Invoke-EntraOpsAssessment' {
 
         $Output = Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -SkipTenantGovernanceSnapshot 6>&1
 
-        ($Output -join "`n") | Should -Match 'Classification    : 7 privileged object\(s\) have no designated tier \(EO\.2001\); 2 of the 3 results listed above concern them'
+        ($Output -join "`n") | Should -Match 'Classification    : 7 privileged object\(s\) have no designated tier \(EO\.2001\); 2 of the 3 results of the failed rules concern them'
     }
 
-    It 'uses -Path as working folder of the session' {
+    It 'counts failed rules that ask for a review as to investigate, apart from the failed rules and their severities' {
         New-AssessmentWorkingFolder | Out-Null
+        Set-AssessmentMock
+        Mock -ModuleName EntraOps New-EntraOpsReportingData {
+            $Folder = Join-Path $Global:EntraOpsBaseFolder 'Reports/Findings/data'
+            New-Item -Path $Folder -ItemType Directory -Force | Out-Null
+            @{
+                Rules = @(
+                    @{ RuleId = 'EO.1001'; Title = 'Tier breach'; Severity = 'Critical'; Status = 'Failed'; FailedCount = 2; Results = @() }
+                    @{ RuleId = 'EO.3007'; Title = 'No approval'; Severity = 'Info'; Investigate = $true; Status = 'Failed'; FailedCount = 4; Results = @() }
+                    @{ RuleId = 'EO.2001'; Title = 'Classification'; Severity = 'High'; Status = 'Passed'; FailedCount = 0; Results = @() }
+                )
+            } | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $Folder 'findings.json')
+            [pscustomobject]@{ App = 'Findings' }
+        }
+
+        $Output = Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -SkipTenantGovernanceSnapshot -PassThru 6>&1
+        $Result = $Output | Where-Object { $_ -isnot [System.Management.Automation.InformationRecord] }
+        ($Output -join "`n") | Should -Match 'Findings          : 1 of 3 rules failed \(1 Critical\), 1 to investigate, 1 passed, 0 skipped'
+        $Result.Findings.Failed | Should -Be 1
+        $Result.Findings.Investigate | Should -Be 1
+        $Result.Findings.Severity.Info | Should -Be 0
+    }
+
+    It 'sums up the findings in one line, without a list of the failed rules' {
+        New-AssessmentWorkingFolder | Out-Null
+        Set-AssessmentMock
+
+        $Text = (Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -SkipTenantGovernanceSnapshot 6>&1) -join "`n"
+
+        $Text | Should -Match 'Findings          : 2 of 4 rules failed \(1 Critical, 1 Medium\), 1 passed, 1 skipped'
+        $Text | Should -Not -Match 'EO\.1001\s+Critical'
+        $Text | Should -Not -Match 'EO\.4001'
+    }
+
+    It 'uses -Path as working folder of the run and restores the previous one afterwards' {
+        $Default = New-AssessmentWorkingFolder
         $Target = Join-Path $TestDrive "assessment-$([guid]::NewGuid())"
         Set-AssessmentMock
+        $env:ENTRAOPS_ROOT = 'previous-root'
 
         try {
             $Result = Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -Path $Target -PassThru 6>$null
 
             $Result.WorkingFolder | Should -Be $Target
+            Should -Invoke -ModuleName EntraOps Install-EntraOpsReportingFolder -Times 1 -ParameterFilter { $DestinationPath -eq (Join-Path $Target 'Reports') }
+            $Global:EntraOpsBaseFolder | Should -Be $Default
+            $env:ENTRAOPS_ROOT | Should -Be 'previous-root'
+        } finally {
+            $env:ENTRAOPS_ROOT = $script:PreviousEntraOpsRoot
+        }
+    }
+
+    It 'keeps -Path as working folder when the session continues with -KeepConnection' {
+        New-AssessmentWorkingFolder | Out-Null
+        $Target = Join-Path $TestDrive "assessment-$([guid]::NewGuid())"
+        Set-AssessmentMock
+
+        try {
+            $null = Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -Path $Target -SkipTenantGovernanceSnapshot -KeepConnection 6>$null
+
             $Global:EntraOpsBaseFolder | Should -Be $Target
             $env:ENTRAOPS_ROOT | Should -Be $Target
-            Should -Invoke -ModuleName EntraOps Install-EntraOpsReportingFolder -Times 1 -ParameterFilter { $DestinationPath -eq (Join-Path $Target 'Reports') }
         } finally {
             $env:ENTRAOPS_ROOT = $script:PreviousEntraOpsRoot
         }
@@ -532,6 +583,32 @@ Describe 'Invoke-EntraOpsAssessment' {
         $Result.TenantGovernanceSnapshot.Status | Should -Be 'Captured'
         # The job started in an earlier run: no capture time of this run.
         $Result.TenantGovernanceSnapshot.Reason | Should -Be '42 resource(s) captured'
+    }
+
+    It 'collects a given snapshot job instead of starting one' {
+        New-AssessmentWorkingFolder | Out-Null
+        Set-AssessmentMock
+        $JobId = '11111111-2222-3333-4444-555555555555'
+
+        $Result = Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -TenantGovernanceSnapshotJobId $JobId -PassThru 6>$null
+
+        Should -Invoke -ModuleName EntraOps Test-EntraOpsTenantGovernancePrerequisite -Times 0
+        Should -Invoke -ModuleName EntraOps Save-EntraOpsTenantGovernanceSnapshotJson -Times 0 -ParameterFilter { $Operation -eq 'Start' }
+        Should -Invoke -ModuleName EntraOps Save-EntraOpsTenantGovernanceSnapshotJson -ParameterFilter { $Operation -eq 'Collect' -and $SnapshotJobId -eq $JobId }
+        $Result.TenantGovernanceSnapshot.Status | Should -Be 'Captured'
+        $Request = ($Result.Steps | Where-Object Phase -EQ 'Initializing').Steps | Where-Object Step -EQ 'Use an existing snapshot job'
+        $Request.Detail | Should -Be "job $JobId"
+    }
+
+    It 'refuses a snapshot job together with <Parameter>' -ForEach @(
+        @{ Parameter = '-SkipTenantGovernanceSnapshot'; Extra = @{ SkipTenantGovernanceSnapshot = $true } }
+        @{ Parameter = '-TenantGovernanceSnapshotMaxAgeInHours'; Extra = @{ TenantGovernanceSnapshotMaxAgeInHours = 24 } }
+    ) {
+        New-AssessmentWorkingFolder | Out-Null
+        Set-AssessmentMock
+
+        { Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -TenantGovernanceSnapshotJobId '11111111-2222-3333-4444-555555555555' @Extra 6>$null } |
+            Should -Throw "*can't be combined with -SkipTenantGovernanceSnapshot or -TenantGovernanceSnapshotMaxAgeInHours*"
     }
 
     It 'leaves a snapshot that is not complete in time pending and generates the reports' {
@@ -768,7 +845,7 @@ Describe 'Invoke-EntraOpsAssessment' {
     }
 
     It 'reports a partially successful snapshot as Partial with the resource types kept from the previous snapshot' {
-        New-AssessmentWorkingFolder | Out-Null
+        $Root = New-AssessmentWorkingFolder
         Set-AssessmentMock
         $script:CollectedManifest = @{
             SnapshotId = 'job1'; SnapshotJobStatus = 'partiallySuccessful'; CapturedResourceCount = 40; IsComplete = $false
@@ -781,23 +858,67 @@ Describe 'Invoke-EntraOpsAssessment' {
 
         $Result.TenantGovernanceSnapshot.Status | Should -Be 'Partial'
         $Result.TenantGovernanceSnapshot.Reason | Should -Match '^40 resource\(s\) captured in \d\d:\d\d, 2 resource type\(s\) kept from the previous snapshot because of Microsoft Graph errors$'
-        $Result.TenantGovernanceSnapshot.Next | Should -Be 'Get-EntraOpsTenantGovernanceSnapshotReport -SnapshotJobId job1 lists the errors'
+        $SnapshotFolder = Join-Path $Root 'TenantGovernance/Snapshots'
+        $Result.TenantGovernanceSnapshot.Next | Should -Be "Get-EntraOpsTenantGovernanceSnapshotReport -SnapshotFolder '$SnapshotFolder' -SkipGraphJobDetails lists the errors"
         Should -Invoke -ModuleName EntraOps New-EntraOpsReportingData -Times 1 -Exactly -ParameterFilter { $AllowPartialTenantGovernanceSnapshot -and -not $SkipConfigurationAnalyzer }
         $Text | Should -Match 'Tenant Governance : Partial - 40 resource\(s\) captured'
-        $Text | Should -Match 'Next: Get-EntraOpsTenantGovernanceSnapshotReport -SnapshotJobId job1 lists the errors'
+        $Text | Should -Match 'Next: Get-EntraOpsTenantGovernanceSnapshotReport -SnapshotFolder .+ -SkipGraphJobDetails lists the errors'
+    }
+
+    It 'names the snapshot job for the error report when the connection stays' {
+        New-AssessmentWorkingFolder | Out-Null
+        Set-AssessmentMock
+        $script:CollectedManifest = @{
+            SnapshotId = 'job1'; SnapshotJobStatus = 'partiallySuccessful'; CapturedResourceCount = 40; IsComplete = $false
+            StaleResourceTypes = @('microsoft.entra.authenticationmethodpolicy'); PublishedWithErrorsResourceTypes = @()
+        }
+
+        $Result = Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -KeepConnection -PassThru 6>$null
+
+        $Result.TenantGovernanceSnapshot.Next | Should -Match "^Get-EntraOpsTenantGovernanceSnapshotReport -SnapshotFolder '.+' -SnapshotJobId job1 lists the errors$"
     }
 
     It 'keeps Configuration Analyzer strict when the configuration disallows partial snapshots' {
         New-AssessmentWorkingFolder | Out-Null
         Set-AssessmentMock
         $script:SessionConfig = @{ ConfigurationAnalyzer = @{ AllowPartialTenantGovernanceSnapshot = $false } }
-        $script:CollectedManifest = @{ SnapshotId = 'job1'; SnapshotJobStatus = 'partiallySuccessful'; CapturedResourceCount = 40; IsComplete = $false; PublishedWithErrorsResourceTypes = @('microsoft.entra.accesspackage') }
+        $script:CollectedManifest = @{ SnapshotId = 'job1'; SnapshotJobStatus = 'partiallySuccessful'; CapturedResourceCount = 40; IsComplete = $false; PublishedWithErrorsResourceTypes = @('microsoft.entra.accesspackage'); ResourceTypeStates = @(@{ ResourceType = 'microsoft.entra.accesspackage'; Status = 'PublishedWithErrors'; RetainedResourceCount = 1 }) }
 
         $Result = Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -PassThru 6>$null
 
         Should -Invoke -ModuleName EntraOps New-EntraOpsReportingData -Times 1 -Exactly -ParameterFilter { -not $AllowPartialTenantGovernanceSnapshot }
         $Result.TenantGovernanceSnapshot.Status | Should -Be 'Partial'
         $Result.TenantGovernanceSnapshot.Reason | Should -Match 'resources of 1 resource type\(s\) could not be exported and are kept from the previous snapshot; Configuration Analyzer is skipped \(ConfigurationAnalyzer.AllowPartialTenantGovernanceSnapshot is false\)$'
+    }
+
+    It 'does not claim resources were kept from the previous snapshot when none were retained' {
+        New-AssessmentWorkingFolder | Out-Null
+        Set-AssessmentMock
+        $script:CollectedManifest = @{ SnapshotId = 'job1'; SnapshotJobStatus = 'partiallySuccessful'; CapturedResourceCount = 40; IsComplete = $false; PublishedWithErrorsResourceTypes = @('microsoft.entra.conditionalaccesspolicy'); ResourceTypeStates = @(@{ ResourceType = 'microsoft.entra.conditionalaccesspolicy'; Status = 'PublishedWithErrors'; RetainedResourceCount = 0 }) }
+
+        $Result = Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -PassThru 6>$null
+
+        $Result.TenantGovernanceSnapshot.Status | Should -Be 'Partial'
+        $Result.TenantGovernanceSnapshot.Reason | Should -Match '1 resource type\(s\) with references that Microsoft Graph could not resolve$'
+        $Result.TenantGovernanceSnapshot.Reason | Should -Not -Match 'kept from the previous snapshot'
+    }
+
+    It 'names resource types with the known limitation of the snapshot export apart from the ones with errors' {
+        New-AssessmentWorkingFolder | Out-Null
+        Set-AssessmentMock
+        $script:CollectedManifest = @{
+            SnapshotId = 'job1'; SnapshotJobStatus = 'partiallySuccessful'; CapturedResourceCount = 480; IsComplete = $false
+            PublishedWithErrorsResourceTypes = @('microsoft.entra.crosstenantaccesspolicyconfigurationpartner', 'microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy')
+            KnownLimitationResourceTypes = @('microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy')
+            ResourceTypeStates = @(
+                @{ ResourceType = 'microsoft.entra.crosstenantaccesspolicyconfigurationpartner'; Status = 'PublishedWithErrors'; RetainedResourceCount = 0 }
+                @{ ResourceType = 'microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy'; Status = 'PublishedWithErrors'; RetainedResourceCount = 0 })
+        }
+
+        $Result = Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -PassThru 6>$null
+
+        $Result.TenantGovernanceSnapshot.Status | Should -Be 'Partial'
+        $Result.TenantGovernanceSnapshot.Reason | Should -Match ', 1 resource type\(s\) with references that Microsoft Graph could not resolve and 1 with a known limitation of the snapshot export \(no action needed\)$'
     }
 
     It 'generates the reports that do not need the snapshot while it is captured, the others with it' {
@@ -821,9 +942,19 @@ Describe 'Invoke-EntraOpsAssessment' {
         $Result.TenantGovernanceSnapshot.Status | Should -Be 'Captured'
         $Result.TenantGovernanceSnapshot.Reason | Should -Match '^42 resource\(s\) captured in \d\d:\d\d$'
         $Text | Should -Match 'still being captured: generating the reports that do not need it first'
-        # Step 3 says that the snapshot is captured in the background and the run goes on.
+        # The run says that the snapshot is captured in the background and goes on.
         $Text | Should -Match 'Snapshot job job1 started: Microsoft Graph captures 2 resource types of the tenant configuration in the background'
-        $Text | Should -Match 'then step 5 waits for it \(at most 15 minutes from now\)'
+        $Text | Should -Match 'then the run waits for it \(at most 15 minutes from now\)'
+        # The checklist: the snapshot is collected between the reports that don't need it and the ones that read it.
+        @($Result.Steps.Phase) | Should -Be @('Initializing', 'Analyzing RBAC', 'Collecting Tenant Snapshot', 'Creating Reports', 'Finishing')
+        $ReportPhase = $Result.Steps | Where-Object Phase -EQ 'Creating Reports'
+        @($ReportPhase.Steps.Step) | Should -Be @("Create the reporting apps that don't need the snapshot", 'Create Configuration Analyzer, Access Package Flow and the findings')
+        @($ReportPhase.Steps.State) | Should -Be @('Done', 'Done')
+        $SnapshotPhase = $Result.Steps | Where-Object Phase -EQ 'Collecting Tenant Snapshot'
+        $SnapshotPhase.Steps[0].State | Should -Be 'Done'
+        $SnapshotPhase.Steps[0].Detail | Should -Match '^42 resource\(s\) captured in \d\d:\d\d$'
+        ($Result.Steps | Where-Object Phase -EQ 'Initializing').Steps[2].Detail | Should -Be 'job job1 started'
+        $Text | Should -Match '\[4/5\] Creating Reports\s[\s\S]*\[3/5\] Collecting Tenant Snapshot[\s\S]*\[4/5\] Creating Reports \(continued\)\s+► Create Configuration Analyzer, Access Package Flow and the findings'
         $Text | Should -Not -Match 'Snapshot output'
         $Text | Should -Match 'Tenant Governance snapshot: still being captured \(status running\), \d\d:\d\d since its start'
         $Text | Should -Match 'Waiting for the Tenant Governance snapshot \(at most 15 minutes from its start\)'
@@ -1032,6 +1163,186 @@ Describe 'Invoke-EntraOpsAssessment' {
 
         { Invoke-EntraOpsAssessment 6>$null } | Should -Throw '*-TenantName*'
         Should -Invoke -ModuleName EntraOps Connect-EntraOps -Times 0
+        # The progress of the run is removed, so Invoke-EntraOpsPrivilegedEAM on its own isn't tracked.
+        InModuleScope EntraOps { $script:EntraOpsAssessmentTracker } | Should -BeNullOrEmpty
+    }
+
+    Context 'Steps' {
+        It 'shows the steps of a first run without the snapshot, with the second pass of the Control Plane scope' {
+            New-AssessmentWorkingFolder | Out-Null
+            Set-AssessmentMock
+
+            $Output = Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -SkipTenantGovernanceSnapshot -PassThru 6>&1
+            $Result = $Output | Where-Object { $_ -isnot [System.Management.Automation.InformationRecord] }
+            $Text = ($Output | Where-Object { $_ -is [System.Management.Automation.InformationRecord] }) -join "`n"
+
+            $Phases = @{}
+            foreach ($Phase in $Result.Steps) { $Phases[$Phase.Phase] = $Phase }
+            @($Phases['Initializing'].Steps.Step) | Should -Be @('Initialize the workspace', 'Sign in to contoso.onmicrosoft.com', 'Request the Tenant Governance snapshot')
+            @($Phases['Initializing'].Steps.State) | Should -Be @('Done', 'Done', 'Skipped')
+            $Phases['Initializing'].Steps[0].Detail | Should -Match '^reporting apps installed'
+            $Phases['Initializing'].Steps[1].Detail | Should -Be 'as AdeleV@contoso.com'
+            $Phases['Initializing'].Steps[2].Detail | Should -Be 'with -SkipTenantGovernanceSnapshot'
+            # No earlier Privileged EAM export: the first run refines the Control Plane scope with its own export.
+            @($Phases['Analyzing RBAC'].Steps.Step) | Should -Be @(
+                'Prepare the classification templates', 'Collect the initial Control Plane scope', 'Analyze the RBAC systems (Azure, EntraID, IdentityGovernance, DeviceManagement, ResourceApps)',
+                'Re-analyze the Control Plane scope', 'Analyze the RBAC systems with the updated Control Plane scope')
+            @($Phases['Analyzing RBAC'].Steps.State | Select-Object -Unique) | Should -Be @('Done')
+            $Phases['Collecting Tenant Snapshot'].State | Should -Be 'Skipped'
+            $Phases['Collecting Tenant Snapshot'].Steps | Should -BeNullOrEmpty
+            @($Phases['Creating Reports'].Steps.Step) | Should -Be @('Collect the data and create the reporting apps')
+            $Phases['Creating Reports'].Steps[0].Detail | Should -Be '2 app(s): PrivilegedAssets, PrivilegeHistory, and the findings'
+            @($Phases['Finishing'].Steps.Step) | Should -Be @('Clear the cache and disconnect')
+            $Phases['Finishing'].State | Should -Be 'Done'
+            # The lines of the phases and steps, and the checklist of the summary.
+            $Text | Should -Match '\[1/5\] Initializing\s+► Initialize the workspace'
+            $Text | Should -Match '\[2/5\] Analyzing RBAC\s+► Prepare the classification templates'
+            $Text | Should -Match '–\s+Collecting Tenant Snapshot · skipped: with -SkipTenantGovernanceSnapshot'
+            $Text | Should -Match '✓ \d\d:\d\d  Creating Reports'
+            $Text | Should -Not -Match '\[\d/5\] Collecting Tenant Snapshot'
+        }
+
+        It 'hides the second pass with an earlier export, shows the skipped Azure RBAC and keeps the connection' {
+            $Root = New-AssessmentWorkingFolder
+            New-Item -Path (Join-Path $Root 'PrivilegedEAM/EntraID') -ItemType Directory -Force | Out-Null
+            Set-Content -LiteralPath (Join-Path $Root 'PrivilegedEAM/EntraID/EntraID.json') -Value '[]'
+            Set-AssessmentMock
+            Mock -ModuleName EntraOps Invoke-EntraOpsAzGraphQuery { throw 'AuthorizationFailed' }
+
+            $Result = Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -SkipTenantGovernanceSnapshot -KeepConnection -PassThru 6>$null
+
+            $Rbac = $Result.Steps | Where-Object Phase -EQ 'Analyzing RBAC'
+            @($Rbac.Steps.Step) | Should -Be @('Prepare the classification templates', 'Collect the initial Control Plane scope', 'Analyze the RBAC systems (EntraID, IdentityGovernance, DeviceManagement, ResourceApps)')
+            $Rbac.Steps[2].State | Should -Be 'Warning'
+            $Rbac.Steps[2].Detail | Should -Match '^Azure skipped: Azure Resource Graph is not accessible'
+            $Rbac.State | Should -Be 'Warning'
+            $Finish = ($Result.Steps | Where-Object Phase -EQ 'Finishing').Steps[0]
+            $Finish.Step | Should -Be 'Keep the connection'
+            $Finish.Detail | Should -Be 'with -KeepConnection'
+            $script:Calls | Should -Not -Contain 'Disconnect'
+        }
+
+        It 'follows the stages that Invoke-EntraOpsPrivilegedEAM reports' {
+            New-AssessmentWorkingFolder | Out-Null
+            Set-AssessmentMock
+            # Like Invoke-EntraOpsPrivilegedEAM when the Control Plane scope of an earlier run is reused: no second pass.
+            Mock -ModuleName EntraOps Invoke-EntraOpsPrivilegedEAM {
+                $script:Calls.Add('PrivilegedEam')
+                & (Get-Module EntraOps) {
+                    Set-EntraOpsAssessmentStep -Key RbacPrepare -State Done
+                    Set-EntraOpsAssessmentStep -Key ControlPlaneRescope -Hidden
+                    Set-EntraOpsAssessmentStep -Key RbacReanalyze -Hidden
+                    Set-EntraOpsAssessmentStep -Key ControlPlaneScope -State Running -Name 'Reuse the Control Plane scope of 2026-11-28 10:00:00Z'
+                    Set-EntraOpsAssessmentStep -Key ControlPlaneScope -State Done -Detail '20 hour(s) old'
+                    Set-EntraOpsAssessmentStep -Key RbacAnalyze -State Running -Name 'Analyze the RBAC systems (EntraID)'
+                    Set-EntraOpsAssessmentStep -Key RbacAnalyze -State Done
+                }
+            }
+
+            $Output = Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -SkipTenantGovernanceSnapshot -PassThru 6>&1
+            $Result = $Output | Where-Object { $_ -isnot [System.Management.Automation.InformationRecord] }
+            $Text = ($Output | Where-Object { $_ -is [System.Management.Automation.InformationRecord] }) -join "`n"
+
+            $Rbac = $Result.Steps | Where-Object Phase -EQ 'Analyzing RBAC'
+            @($Rbac.Steps.Step) | Should -Be @('Prepare the classification templates', 'Reuse the Control Plane scope of 2026-11-28 10:00:00Z', 'Analyze the RBAC systems (EntraID)')
+            $Rbac.Steps[1].Detail | Should -Be '20 hour(s) old'
+            $Text | Should -Match '► Reuse the Control Plane scope of 2026-11-28 10:00:00Z\s+► Analyze the RBAC systems \(EntraID\)'
+        }
+
+        It 'says before each sign-in and consent prompt why it opens and what it requests' {
+            New-AssessmentWorkingFolder | Out-Null
+            Set-AssessmentMock -Prerequisite @{ IsReady = $false; HasConfigurationMonitoringPermission = $false; UtcmServicePrincipalExists = $true; MissingUtcmPermissions = @(); Issues = @('Permission missing.') }
+            $script:Prerequisites.Enqueue([pscustomobject]@{ IsReady = $true; HasConfigurationMonitoringPermission = $true; UtcmServicePrincipalExists = $true; MissingUtcmPermissions = @(); Issues = @() })
+            # Like Connect-EntraOps: it announces each sign-in before it opens.
+            Mock -ModuleName EntraOps Connect-EntraOps {
+                $script:Calls.Add('Connect')
+                $Global:TenantIdContext = $script:ConnectedTenantId
+                'Logging in to Azure...'
+                'Succesfully logged in to Azure'
+                'Logging in to Microsoft Graph...'
+                'Succesfully logged in to Microsoft Graph'
+            }
+
+            $Output = Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -PassThru 6>&1
+            $Result = $Output | Where-Object { $_ -isnot [System.Management.Automation.InformationRecord] }
+            $Text = ($Output | Where-Object { $_ -is [System.Management.Automation.InformationRecord] }) -join "`n"
+
+            $Text | Should -Match 'Sign-ins\s+: Azure and Microsoft Graph now; the Tenant Governance snapshot can need one more consent later'
+            $Text | Should -Match '┌ Sign-in 1 · Azure · contoso\.onmicrosoft\.com\s+│ Why\s+: reads the Azure role assignments'
+            $Text | Should -Match '┌ Sign-in 2 · Microsoft Graph · contoso\.onmicrosoft\.com\s+│ Why\s+: reads the objects'
+            $Text | Should -Match '│ Permissions : \d+ delegated permission\(s\)\s+│\s+AdministrativeUnit\.Read\.All, '
+            $Text | Should -Match 'Directory\.Read\.All'
+            $Text | Should -Match "app 'Microsoft Graph Command Line Tools'"
+            $Text | Should -Match '└ A browser window'
+            $Text | Should -Match '┌ Sign-in 3 · Microsoft Graph \(one more permission\)[\s\S]*ConfigurationMonitoring\.ReadWrite\.All'
+            # The messages of Connect-EntraOps are replaced by the notices.
+            $Text | Should -Not -Match 'Logging in to'
+            $Consent = ($Result.Steps | Where-Object Phase -EQ 'Initializing').Steps | Where-Object Step -EQ 'Consent to ConfigurationMonitoring.ReadWrite.All'
+            $Consent.State | Should -Be 'Done'
+            $Result.TenantGovernanceSnapshot.Status | Should -Be 'Captured'
+        }
+
+        It 'shows no sign-in notice for the connections of the caller' {
+            New-AssessmentWorkingFolder | Out-Null
+            Set-AssessmentMock
+            Mock -ModuleName EntraOps Connect-EntraOps { $script:Calls.Add('Connect'); $Global:TenantIdContext = $script:ConnectedTenantId; 'Logging in to Azure...' }
+
+            $Text = (Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -AuthenticationType AlreadyAuthenticated -SkipTenantGovernanceSnapshot 6>&1) -join "`n"
+
+            $Text | Should -Not -Match 'Sign-in \d'
+            $Text | Should -Not -Match 'Sign-ins\s+:'
+        }
+
+        It 'names the step that failed and the steps that did not run' {
+            New-AssessmentWorkingFolder | Out-Null
+            Set-AssessmentMock
+            Mock -ModuleName EntraOps Invoke-EntraOpsPrivilegedEAM { $script:Calls.Add('PrivilegedEam'); throw 'Graph throttled' }
+
+            $Output = [System.Collections.Generic.List[object]]::new()
+            { Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -SkipTenantGovernanceSnapshot 6>&1 | ForEach-Object { $Output.Add($_) } } | Should -Throw '*Graph throttled*'
+            $Text = $Output -join "`n"
+
+            $Text | Should -Match 'EntraOps assessment of contoso\.onmicrosoft\.com stopped after \d\d:\d\d:'
+            $Text | Should -Match '✗ \d\d:\d\d  Analyzing RBAC'
+            $Text | Should -Match '✗ \d\d:\d\d  Prepare the classification templates · Graph throttled'
+            $Text | Should -Match '○\s+Collect the data and create the reporting apps · not run'
+            # The connection is closed also after the failure.
+            $script:Calls | Should -Contain 'Disconnect'
+            $Text | Should -Match '✓ \d\d:\d\d  Finishing'
+            InModuleScope EntraOps { $script:EntraOpsAssessmentTracker } | Should -BeNullOrEmpty
+        }
+    }
+}
+
+Describe 'Invoke-EntraOpsAssessment stopped with Ctrl+C' {
+    It 'removes its progress tracker when the run is stopped before the sign-in' {
+        # Ctrl+C stops the pipeline: catch blocks don't run, finally blocks do. PowerShell.Stop() stops it the same way.
+        $Folder = Join-Path $TestDrive 'stopped'
+        $Marker = Join-Path $TestDrive 'installing'
+        $Shell = [powershell]::Create()
+        try {
+            $null = $Shell.AddScript({
+                    param($ModulePath, $Folder, $Marker)
+                    Import-Module $ModulePath -Force -WarningAction SilentlyContinue
+                    & (Get-Module EntraOps) {
+                        param($Marker)
+                        $script:StopMarker = $Marker
+                        function script:Install-EntraOpsReportingFolder { Set-Content -LiteralPath $script:StopMarker -Value 'x'; Start-Sleep -Seconds 60 }
+                    } $Marker
+                    Invoke-EntraOpsAssessment -TenantName 'contoso.onmicrosoft.com' -Path $Folder -SkipTenantGovernanceSnapshot 6>$null 3>$null
+                }).AddArgument((Join-Path $script:TestRepositoryRoot 'EntraOps/EntraOps.psd1')).AddArgument($Folder).AddArgument($Marker)
+            $Handle = $Shell.BeginInvoke()
+            $Deadline = (Get-Date).AddSeconds(60)
+            while (-not (Test-Path -LiteralPath $Marker) -and -not $Handle.IsCompleted -and (Get-Date) -lt $Deadline) { Start-Sleep -Milliseconds 100 }
+            Test-Path -LiteralPath $Marker | Should -BeTrue -Because 'the run reaches the download of the reporting apps'
+            $Shell.Stop()
+
+            $Shell.Commands.Clear()
+            $null = $Shell.AddScript({ & (Get-Module EntraOps) { $null -eq $script:EntraOpsAssessmentTracker } })
+            @($Shell.Invoke()) | Should -Be @($true)
+        } finally {
+            $Shell.Dispose()
+        }
     }
 }
 

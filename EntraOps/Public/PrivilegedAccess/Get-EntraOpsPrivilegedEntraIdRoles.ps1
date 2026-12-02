@@ -1233,7 +1233,7 @@ function Get-EntraOpsPrivilegedEntraIdRoles {
                         if ($WarningMessages) {
                             $WarningMessages.Add([PSCustomObject]@{
                                     Type    = "CrossTenant-ExpansionSkipped"
-                                    Message = "Skipped transitive expansion of $($TenantGroup.Group.Count) group(s) in tenant $ForeignTenantId - tenant is not the configured managing tenant ('$Global:ManagingTenantIdContext'), display names resolve via remote tenant root group only."
+                                    Message = "Skipped transitive expansion of $($TenantGroup.Group.Count) group(s) in tenant $ForeignTenantId - $(if ($Global:ManagingTenantIdContext) { "tenant is not the configured managing tenant ($Global:ManagingTenantIdContext)" } else { 'no managing tenant is configured (ManagingTenantId in EntraOpsConfig.json)' }), display names resolve via remote tenant root group only."
                                     Target  = $ForeignTenantId
                                 })
                         }

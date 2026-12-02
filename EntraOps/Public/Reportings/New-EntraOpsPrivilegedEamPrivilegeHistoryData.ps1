@@ -396,7 +396,7 @@ function New-EntraOpsPrivilegedEamPrivilegeHistoryData {
                 $objTier = $obj.objectAdminTierLevelName
                 if (-not $objTier) { $objTier = 'Unclassified' }
                 $objRank = ConvertTo-TierRank -TierName $objTier
-                # Tier breaches of the chart compare an unclassified object as User Access (like EO.1001 to EO.1003) and
+                # Tier breaches of the chart compare an unclassified object as User Access (like EO.1001 and EO.1002) and
                 # count every role assignment, also delegated permissions and Microsoft first-party apps (EO.8002 leaves them out):
                 # its tier is unknown, so only a role above User Access is a breach.
                 $breachRank = if ($objTier -eq 'Unclassified') { ConvertTo-TierRank -TierName 'UserAccess' } else { $objRank }

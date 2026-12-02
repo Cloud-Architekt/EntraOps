@@ -13,6 +13,8 @@ BeforeAll {
     . "$script:TestRepositoryRoot/EntraOps/Private/ConvertFrom-EntraOpsTenantGovernanceSnapshotErrorDetail.ps1"
     . "$script:TestRepositoryRoot/EntraOps/Private/Get-EntraOpsTenantGovernanceResourceGraphState.ps1"
     . "$script:TestRepositoryRoot/EntraOps/Private/Get-EntraOpsTenantGovernanceStaleSince.ps1"
+    . "$script:TestRepositoryRoot/EntraOps/Private/Test-EntraOpsTenantGovernanceKnownExportLimitation.ps1"
+    . "$script:TestRepositoryRoot/EntraOps/Private/Get-EntraOpsTenantGovernanceQuotaEstimate.ps1"
     . "$script:TestRepositoryRoot/EntraOps/Public/TenantGovernance/Get-EntraOpsTenantGovernanceSnapshot.ps1"
     . "$script:TestRepositoryRoot/EntraOps/Public/TenantGovernance/Save-EntraOpsTenantGovernanceSnapshotJson.ps1"
     . "$script:TestRepositoryRoot/EntraOps/Private/Show-EntraOpsWarningSummary.ps1"
@@ -86,6 +88,49 @@ Describe 'Save-EntraOpsTenantGovernanceSnapshotJson configuration fallback' {
         Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $script:ExportFolder -SkipPrerequisiteCheck -WarningAction SilentlyContinue | Out-Null
 
         Test-Path -LiteralPath (Join-Path $script:ExportFolder "$Type/AADNamedLocationPolicy/location-1.json") | Should -BeTrue
+    }
+
+    It 'estimates the share of the monthly UTCM quota in the manifest and warns from 80 % on' {
+        $Type = 'microsoft.entra.namedlocationpolicy'
+        # Four snapshots a day of 200 resources: about 24,800 of the 20,000 resources of a month.
+        $Global:EntraOpsConfig.TenantGovernanceSnapshot.SnapshotScheduledCron = '0 */6 * * *'
+        Mock Get-EntraOpsTenantGovernanceSnapshot {
+            [PSCustomObject]@{
+                SnapshotId = 'job-quota'; Status = 'Completed'; SnapshotJobStatus = 'succeeded'
+                DisplayName = 'Test Snapshot'; CreatedDateTime = '2026-09-24T06:00:00Z'
+                ResourcesToInclude = @($Type); ResourceCount = 200
+                Resources = @([PSCustomObject]@{ resourceType = $Type; displayName = 'AADNamedLocationPolicy-Office'; properties = [PSCustomObject]@{ Id = 'location-1' } })
+            }
+        }
+
+        Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $script:ExportFolder -SkipPrerequisiteCheck -WarningVariable Warnings -WarningAction SilentlyContinue | Out-Null
+
+        $Manifest = Get-Content -LiteralPath (Join-Path $script:ExportFolder '.SnapshotManifest.json') -Raw | ConvertFrom-Json
+        $Manifest.QuotaEstimate.ExtractedResourceCount | Should -Be 200
+        $Manifest.QuotaEstimate.SnapshotsPerMonth | Should -Be 124
+        $Manifest.QuotaEstimate.MonthlyResourceCount | Should -Be 24800
+        $Manifest.QuotaEstimate.AtRisk | Should -BeTrue
+        (@($Warnings) -join "`n") | Should -Match "This snapshot extracted 200 resource\(s\); at the schedule of SnapshotScheduledCron \('0 \*/6 \* \* \*', about 124 snapshot\(s\) a month\) that is about 24,800 of the 20,000 resources"
+    }
+
+    It 'counts a schedule without SnapshotScheduledCron as daily and does not warn below 80 %' {
+        $Type = 'microsoft.entra.namedlocationpolicy'
+        Mock Get-EntraOpsTenantGovernanceSnapshot {
+            [PSCustomObject]@{
+                SnapshotId = 'job-quota-daily'; Status = 'Completed'; SnapshotJobStatus = 'succeeded'
+                DisplayName = 'Test Snapshot'; CreatedDateTime = '2026-09-24T06:00:00Z'
+                ResourcesToInclude = @($Type); ResourceCount = 480
+                Resources = @([PSCustomObject]@{ resourceType = $Type; displayName = 'AADNamedLocationPolicy-Office'; properties = [PSCustomObject]@{ Id = 'location-1' } })
+            }
+        }
+
+        Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $script:ExportFolder -SkipPrerequisiteCheck -WarningVariable Warnings -WarningAction SilentlyContinue | Out-Null
+
+        $Manifest = Get-Content -LiteralPath (Join-Path $script:ExportFolder '.SnapshotManifest.json') -Raw | ConvertFrom-Json
+        $Manifest.QuotaEstimate.SnapshotScheduledCron | Should -Be '0 6 * * *'
+        $Manifest.QuotaEstimate.MonthlyResourceCount | Should -Be 14880
+        $Manifest.QuotaEstimate.AtRisk | Should -BeFalse
+        (@($Warnings) -join "`n") | Should -Not -Match 'resources Microsoft Graph extracts per tenant and month'
     }
 
     It 'rejects an invalid file naming value in the configuration' {
@@ -352,6 +397,119 @@ Describe 'Save-EntraOpsTenantGovernanceSnapshotJson pending state' {
 
         Test-Path -LiteralPath $PendingJobPath | Should -BeTrue
         Test-Path -LiteralPath (Join-Path $script:ExportFolder '.LastAttemptManifest.json') | Should -BeFalse
+    }
+}
+
+Describe 'Save-EntraOpsTenantGovernanceSnapshotJson -SnapshotJobId' {
+    BeforeEach {
+        $script:EntraOpsBaseFolder = Join-Path $TestDrive ([guid]::NewGuid().ToString('N'))
+        $script:ExportFolder = Join-Path $script:EntraOpsBaseFolder 'TenantGovernance/Snapshots'
+        New-Item -ItemType Directory -Path $script:ExportFolder -Force | Out-Null
+        $script:JobId = '11111111-2222-3333-4444-555555555555'
+        $script:PendingJobPath = Join-Path $script:ExportFolder '.PendingSnapshotJob.json'
+        $script:ManifestPath = Join-Path $script:ExportFolder '.SnapshotManifest.json'
+        Mock Invoke-EntraOpsMsGraphQuery {
+            [PSCustomObject]@{ id = $script:JobId; displayName = 'Pipeline Snapshot'; status = 'succeeded'; createdDateTime = '2026-11-29T08:00:00Z'; resources = @('microsoft.entra.conditionalAccessPolicy') }
+        }
+        Mock Get-EntraOpsTenantGovernanceSnapshot {
+            [PSCustomObject]@{
+                SnapshotId         = $SnapshotJobId
+                Status             = 'Completed'
+                SnapshotJobStatus  = 'succeeded'
+                DisplayName        = 'Pipeline Snapshot'
+                CreatedDateTime    = '2026-11-29T08:00:00Z'
+                ResourcesToInclude = @($ResourcesToInclude)
+                ResourceCount      = 1
+                ErrorDetails       = @()
+                Resources          = @([PSCustomObject]@{ resourceType = 'microsoft.entra.conditionalAccessPolicy'; displayName = 'AADConditionalAccessPolicy-Block legacy authentication'; properties = [PSCustomObject]@{ Id = 'ca-1' } })
+            }
+        }
+    }
+
+    It 'collects the given job with its own resource types and saves it as the snapshot' {
+        $null = Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $script:ExportFolder -SnapshotJobId $script:JobId -SkipPrerequisiteCheck -WarningAction SilentlyContinue 6>$null
+
+        Should -Invoke Get-EntraOpsTenantGovernanceSnapshot -Times 1 -Exactly -ParameterFilter { $SnapshotJobId -eq $script:JobId -and "$ResourcesToInclude" -eq 'microsoft.entra.conditionalAccessPolicy' }
+        $Manifest = Get-Content -LiteralPath $script:ManifestPath -Raw | ConvertFrom-Json
+        $Manifest.SnapshotId | Should -Be $script:JobId
+        $Manifest.IsComplete | Should -BeTrue
+        Test-Path -LiteralPath $script:PendingJobPath | Should -BeFalse
+    }
+
+    It 'keeps a job that is not complete yet as the pending job' {
+        # Recent creation time, so the running job is not older than PendingJobMaxAgeInHours.
+        $script:CreatedAt = [datetime]::UtcNow.AddHours(-1).ToString('yyyy-MM-ddTHH:mm:ssZ')
+        Mock Invoke-EntraOpsMsGraphQuery {
+            [PSCustomObject]@{ id = $script:JobId; displayName = 'Pipeline Snapshot'; status = 'running'; createdDateTime = $script:CreatedAt; resources = @('microsoft.entra.conditionalAccessPolicy') }
+        }
+        Mock Get-EntraOpsTenantGovernanceSnapshot {
+            [PSCustomObject]@{ SnapshotId = $SnapshotJobId; Status = 'running'; DisplayName = 'Pipeline Snapshot'; CreatedDateTime = $script:CreatedAt; ResourcesToInclude = @($ResourcesToInclude); ResourceCount = $null; Resources = $null; PollingError = $null }
+        }
+
+        $null = Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $script:ExportFolder -SnapshotJobId $script:JobId -SkipPrerequisiteCheck
+
+        $PendingJob = Get-Content -LiteralPath $script:PendingJobPath -Raw | ConvertFrom-Json
+        $PendingJob.SnapshotJobId | Should -Be $script:JobId
+        $PendingJob.LastKnownStatus | Should -Be 'running'
+        $PendingJob.CreatedDateTime.ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') | Should -Be $script:CreatedAt
+        Test-Path -LiteralPath $script:ManifestPath | Should -BeFalse
+    }
+
+    It 'never releases the given job by its age' {
+        Mock Invoke-EntraOpsMsGraphQuery {
+            [PSCustomObject]@{ id = $script:JobId; displayName = 'Pipeline Snapshot'; status = 'running'; createdDateTime = '2020-01-01T00:00:00Z'; resources = @('microsoft.entra.conditionalAccessPolicy') }
+        }
+        Mock Get-EntraOpsTenantGovernanceSnapshot {
+            [PSCustomObject]@{ SnapshotId = $SnapshotJobId; Status = 'running'; DisplayName = 'Pipeline Snapshot'; CreatedDateTime = '2020-01-01T00:00:00Z'; ResourcesToInclude = @($ResourcesToInclude); ResourceCount = $null; Resources = $null; PollingError = $null }
+        }
+
+        $null = Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $script:ExportFolder -SnapshotJobId $script:JobId -PendingJobMaxAgeInHours 1 -SkipPrerequisiteCheck
+
+        Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 0 -ParameterFilter { $Method -eq 'DELETE' }
+        (Get-Content -LiteralPath $script:PendingJobPath -Raw | ConvertFrom-Json).SnapshotJobId | Should -Be $script:JobId
+        Test-Path -LiteralPath (Join-Path $script:ExportFolder '.LastAttemptManifest.json') | Should -BeFalse
+    }
+
+    It 'continues with the pending job of the same Id without reading the job again' {
+        @{ SnapshotJobId = $script:JobId; ResourcesToInclude = @('microsoft.entra.conditionalAccessPolicy'); CreatedDateTime = '2026-11-29T08:00:00Z' } |
+            ConvertTo-Json | Set-Content -LiteralPath $script:PendingJobPath -Encoding utf8
+
+        $null = Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $script:ExportFolder -SnapshotJobId $script:JobId -SkipPrerequisiteCheck -WarningAction SilentlyContinue 6>$null
+
+        Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 0
+        (Get-Content -LiteralPath $script:ManifestPath -Raw | ConvertFrom-Json).SnapshotId | Should -Be $script:JobId
+    }
+
+    It 'refuses another job while a job is pending' {
+        @{ SnapshotJobId = 'job-pending'; ResourcesToInclude = @('microsoft.entra.conditionalAccessPolicy'); CreatedDateTime = '2026-11-29T07:00:00Z' } |
+            ConvertTo-Json | Set-Content -LiteralPath $script:PendingJobPath -Encoding utf8
+
+        { Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $script:ExportFolder -SnapshotJobId $script:JobId -SkipPrerequisiteCheck } |
+            Should -Throw "*job-pending is pending*Collect it first*"
+        Should -Invoke Get-EntraOpsTenantGovernanceSnapshot -Times 0
+    }
+
+    It 'does nothing for the job of the saved snapshot' {
+        @{ SnapshotId = $script:JobId; CapturedDateTime = '2026-11-29T08:00:00Z'; IsComplete = $true } | ConvertTo-Json | Set-Content -LiteralPath $script:ManifestPath -Encoding utf8
+
+        $Result = @(Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $script:ExportFolder -SnapshotJobId $script:JobId -SkipPrerequisiteCheck) | Where-Object { $_ -isnot [string] }
+
+        $Result.Status | Should -Be 'AlreadyCollected'
+        Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 0
+        Should -Invoke Get-EntraOpsTenantGovernanceSnapshot -Times 0
+    }
+
+    It 'refuses a job older than the saved snapshot' {
+        @{ SnapshotId = 'job-newer'; CapturedDateTime = '2026-11-29T09:00:00Z'; IsComplete = $true } | ConvertTo-Json | Set-Content -LiteralPath $script:ManifestPath -Encoding utf8
+
+        { Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $script:ExportFolder -SnapshotJobId $script:JobId -SkipPrerequisiteCheck } |
+            Should -Throw '*before the saved snapshot job-newer*not collected*'
+        Should -Invoke Get-EntraOpsTenantGovernanceSnapshot -Times 0
+    }
+
+    It 'can not be combined with another operation than Collect' {
+        { Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $script:ExportFolder -SnapshotJobId $script:JobId -Operation Start -SkipPrerequisiteCheck } |
+            Should -Throw '*can''t be combined with -Operation Start*'
     }
 }
 
@@ -974,6 +1132,90 @@ Describe 'Save-EntraOpsTenantGovernanceSnapshotJson collection ordering' {
         $State.Diagnostics[0].ErrorCode | Should -Be 'Request_ResourceNotFound'
         $StaleState = @($Manifest.ResourceTypeStates | Where-Object { $_.ResourceType -eq 'microsoft.securityandcompliance.deviceconfigurationpolicy' })[0]
         $StaleState.Status | Should -Be 'PreservedStale'
+    }
+
+    It 'treats unresolvable references of exported access package policies as a known limitation that keeps the snapshot complete' {
+        $script:EntraOpsBaseFolder = Join-Path $TestDrive 'EntraOpsKnownLimitation'
+        $script:ExportFolder = Join-Path $script:EntraOpsBaseFolder 'TenantGovernance/Snapshots'
+        New-Item -ItemType Directory -Path $script:ExportFolder -Force | Out-Null
+        $TypeFolder = Join-Path $script:ExportFolder 'microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy/AADEntitlementManagementAccessPackageAssignmentPolicy'
+        New-Item -ItemType Directory -Path $TypeFolder -Force | Out-Null
+        [ordered]@{ resourceType = 'microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy'; properties = [ordered]@{ Id = 'policy-ok'; Version = 1 } } |
+        ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $TypeFolder 'Group approvers.json') -Encoding utf8
+        [ordered]@{
+            SnapshotId = 'job-previous'; SnapshotJobStatus = 'succeeded'; IsComplete = $true
+            ResourceTypeStates = @([ordered]@{ ResourceType = 'microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy'; Status = 'Published'; PublishedSnapshotId = 'job-previous' })
+        } | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $script:ExportFolder '.SnapshotManifest.json') -Encoding utf8
+
+        Mock Get-EntraOpsTenantGovernanceSnapshot {
+            [PSCustomObject]@{
+                SnapshotId         = 'job-known-limitation'
+                Status             = 'Completed'
+                SnapshotJobStatus  = 'partiallySuccessful'
+                DisplayName        = 'Test Snapshot'
+                CreatedDateTime    = '2026-09-07T10:11:12Z'
+                ResourcesToInclude = @('microsoft.entra.entitlementManagementAccessPackageAssignmentPolicy')
+                ResourceCount      = 1
+                # Every policy is exported; the group approver it names cannot be resolved by the export.
+                ErrorDetails       = @(
+                    "microsoft.entra.entitlementManagementAccessPackageAssignmentPolicy: Error exporting resource [microsoft.entra.entitlementManagementAccessPackageAssignmentPolicy]. exceptionMessage(s):[Request_ResourceNotFound] : Resource '22222222-2222-2222-2222-222222222222' does not exist or one of its queried reference-property objects are not present. ,"
+                )
+                Resources          = @(
+                    [PSCustomObject]@{ resourceType = 'microsoft.entra.entitlementManagementAccessPackageAssignmentPolicy'; displayName = 'AADEntitlementManagementAccessPackageAssignmentPolicy-Group approvers'; properties = [PSCustomObject]@{ Id = 'policy-ok'; Version = 2 } }
+                )
+            }
+        }
+
+        $Output = Save-EntraOpsTenantGovernanceSnapshotJson `
+            -ExportFolder $script:ExportFolder `
+            -ResourcesToInclude @('unused-by-mock') `
+            -SkipPrerequisiteCheck -WarningVariable Warnings -WarningAction SilentlyContinue 6>$null
+
+        $Manifest = Get-Content -LiteralPath (Join-Path $script:ExportFolder '.SnapshotManifest.json') -Raw | ConvertFrom-Json
+        $Manifest.IsComplete | Should -BeTrue
+        @($Manifest.KnownLimitationResourceTypes) | Should -Be @('microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy')
+        $Manifest.Diagnostics[0].KnownLimitation | Should -BeTrue
+        $Manifest.Diagnostics[0].RemediationHint | Should -BeLike 'Known limitation of the snapshot export*'
+        @($Warnings | Where-Object { "$_" -like '*completed as*' }).Count | Should -Be 0
+        "$($Output -join ' ')" | Should -BeLike '*known limitation of the snapshot export*'
+    }
+
+
+    It 'names a known limitation apart from the per-resource export errors in the warning of a partial snapshot' {
+        $script:EntraOpsBaseFolder = Join-Path $TestDrive 'EntraOpsKnownLimitationMixed'
+        $script:ExportFolder = Join-Path $script:EntraOpsBaseFolder 'TenantGovernance/Snapshots'
+        New-Item -ItemType Directory -Path $script:ExportFolder -Force | Out-Null
+
+        Mock Get-EntraOpsTenantGovernanceSnapshot {
+            [PSCustomObject]@{
+                SnapshotId         = 'job-mixed'
+                Status             = 'Completed'
+                SnapshotJobStatus  = 'partiallySuccessful'
+                DisplayName        = 'Test Snapshot'
+                CreatedDateTime    = '2026-09-07T10:11:12Z'
+                ResourcesToInclude = @('microsoft.entra.entitlementManagementAccessPackageAssignmentPolicy', 'microsoft.entra.crossTenantAccessPolicyConfigurationPartner')
+                ResourceCount      = 2
+                ErrorDetails       = @(
+                    "microsoft.entra.entitlementManagementAccessPackageAssignmentPolicy: Error exporting resource [microsoft.entra.entitlementManagementAccessPackageAssignmentPolicy]. exceptionMessage(s):[Request_ResourceNotFound] : Resource '22222222-2222-2222-2222-222222222222' does not exist or one of its queried reference-property objects are not present. ,"
+                    "microsoft.entra.crossTenantAccessPolicyConfigurationPartner: Error exporting resource [microsoft.entra.crossTenantAccessPolicyConfigurationPartner]. exceptionMessage(s):[Request_ResourceNotFound] : Resource '33333333-3333-3333-3333-333333333333' does not exist or one of its queried reference-property objects are not present. ,"
+                )
+                Resources          = @(
+                    [PSCustomObject]@{ resourceType = 'microsoft.entra.entitlementManagementAccessPackageAssignmentPolicy'; displayName = 'AADEntitlementManagementAccessPackageAssignmentPolicy-Group approvers'; properties = [PSCustomObject]@{ Id = 'policy-ok'; Version = 2 } }
+                    [PSCustomObject]@{ resourceType = 'microsoft.entra.crossTenantAccessPolicyConfigurationPartner'; displayName = 'AADCrossTenantAccessPolicyConfigurationPartner-Fabrikam'; properties = [PSCustomObject]@{ TenantId = 'fabrikam' } }
+                )
+            }
+        }
+
+        $null = Save-EntraOpsTenantGovernanceSnapshotJson `
+            -ExportFolder $script:ExportFolder `
+            -ResourcesToInclude @('unused-by-mock') `
+            -SkipPrerequisiteCheck -WarningVariable Warnings -WarningAction SilentlyContinue 6>$null
+
+        $Manifest = Get-Content -LiteralPath (Join-Path $script:ExportFolder '.SnapshotManifest.json') -Raw | ConvertFrom-Json
+        $Manifest.IsComplete | Should -BeFalse
+        @($Manifest.KnownLimitationResourceTypes) | Should -Be @('microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy')
+        $PartialWarning = "$(@($Warnings | Where-Object { "$_" -like '*completed as*' })[0])"
+        $PartialWarning | Should -BeLike '*, 1 of them with per-resource export errors (*): microsoft.entra.crosstenantaccesspolicyconfigurationpartner; 1 with references Microsoft Graph could not resolve as a known limitation of the snapshot export (the resources are exported, no action needed): microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy.*'
     }
 
     It 'keeps StaleSince while a resource type stays stale and names the stale age in the warning' {
@@ -1643,3 +1885,29 @@ Describe 'Get-EntraOpsTenantGovernanceSnapshotReport last-attempt diagnostics' {
     }
 }
 
+
+Describe 'Get-EntraOpsTenantGovernanceQuotaEstimate' {
+    # The quota is per month: names of days and months count as their numbers, and the month field doesn't spread
+    # the snapshots of a month over the year.
+    It 'counts <Cron> as <Expected> snapshot(s) a month' -ForEach @(
+        @{ Cron = '0 6 * * *'; Expected = 31 }
+        @{ Cron = '0 6 * * 1-5'; Expected = 22.1 }
+        @{ Cron = '0 6 * * MON-FRI'; Expected = 22.1 }
+        @{ Cron = '0 6 * * mon'; Expected = 4.4 }
+        @{ Cron = '0 6 * 1-6 *'; Expected = 31 }
+        @{ Cron = '0 6 * JAN-JUN *'; Expected = 31 }
+        @{ Cron = '0 */6 * * *'; Expected = 124 }
+        @{ Cron = '0 6 1 * *'; Expected = 1 }
+        # Syntax the estimate cannot read counts as daily.
+        @{ Cron = '0 6 L * *'; Expected = 31 }
+        @{ Cron = '@daily'; Expected = 31 }
+    ) {
+        (Get-EntraOpsTenantGovernanceQuotaEstimate -ExtractedResourceCount 500 -SnapshotScheduledCron $Cron).SnapshotsPerMonth | Should -Be $Expected
+    }
+
+    It 'warns from 80 % of the quota on for a schedule on working days' {
+        $Estimate = Get-EntraOpsTenantGovernanceQuotaEstimate -ExtractedResourceCount 800 -SnapshotScheduledCron '0 6 * * MON-FRI'
+        $Estimate.MonthlyResourceCount | Should -Be 17680
+        $Estimate.AtRisk | Should -BeTrue
+    }
+}

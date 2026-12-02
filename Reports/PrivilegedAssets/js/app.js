@@ -146,7 +146,9 @@
     var PAGE_SIZE = 100;
     var MAX_IMPORT_BYTES = 5 * 1024 * 1024;
     var MAX_IMPORT_ROWS = 20000;
-    var STATUS_ORDER = ["Failed", "Error", "Passed", "Skipped", "Excluded"];
+    // The status shown for a check: "Investigate" is a failed check that asks for a review of its findings, not a fix
+    // (Investigate in the EntraOps rule catalog, like the Investigate result of Maester). The saved status stays Failed.
+    var STATUS_ORDER = ["Failed", "Investigate", "Error", "Passed", "Skipped", "Excluded"];
 
     // The catalog severity; older data files carry only the report severity (fail/warn or high/medium/info).
     function severityName(value) {
@@ -210,9 +212,12 @@
             effort: String(get("effort")), effortDescription: String(get("effortDescription")),
             userImpact: String(get("userImpact")), userImpactDescription: String(get("userImpactDescription")),
             severity: severityName(get("severity") || get("reportSeverity")), maesterTestId: String(get("maesterTestId")),
-            status: STATUS_ORDER.indexOf(status) >= 0 ? status : "Skipped", reason: String(get("reason")),
+            status: status === "Investigate" ? "Failed" : STATUS_ORDER.indexOf(status) >= 0 ? status : "Skipped", reason: String(get("reason")),
+            investigate: get("investigate") === true || status === "Investigate",
             // Why a check was not evaluated (NotApplicable, MissingData, Unclassified) or that its Reason is a note of a result.
             reasonCode: String(get("reasonCode")),
+            // The notes of an evaluated check, one entry each (EntraOps 1.2.0 or later); Reason joins them.
+            notes: (Array.isArray(get("notes")) ? get("notes") : []).map(String).filter(Boolean),
             parameters: get("parameters") || {}, evaluatedCount: Number(get("evaluatedCount")) || 0, failedCount: Number(get("failedCount")) || 0,
             results: (raw.Results || raw.results || []).map(toResult),
             unclassifiedCount: Number(get("unclassifiedCount")) || unclassified.length, unclassifiedResults: unclassified,
@@ -232,7 +237,7 @@
         TargetTiers: "Tiers of the granted resources", Tier: "Tier", TransitiveBy: "Through group", RoleIsPrivileged: "Privileged role", ScopeId: "Scope ID", ScopeName: "Scope",
         RoleAssignmentScopeId: "Scope", RoleAssignmentType: "Assignment type", RoleAssignmentSubType: "Assignment sub type", RoleDefinitionName: "Role", RoleSystem: "RBAC system",
         OriginType: "Origin", OriginTenantId: "Origin tenant", OriginId: "ID in the origin tenant", ObjectTenantId: "Tenant of the object", RelatedObjectNames: "Related objects", OwnerIds: "Owners", GroupIds: "Groups",
-        GroupNames: "Groups", ObjectIds: "Objects", PrivilegedMemberIds: "Privileged members", ExcludedControlPlane: "Excluded Control Plane identities",
+        GroupNames: "Groups", ObjectIds: "Objects", PrivilegedMemberIds: "Privileged members", PermanentMembers: "Permanent members", PermanentMemberCount: "Number of permanent members", NestedThrough: "Nested through", ExcludedControlPlane: "Excluded Control Plane identities",
         ExcludedControlPlaneRoles: "Excluded Control Plane roles", UnresolvedExcludedGroups: "Excluded groups not resolved", ScopedExclusions: "Scoped exclusions",
         GrantControls: "Grant controls", ActivationMaxDuration: "Maximum activation", MaxHours: "Configured maximum (hours)",
         TotalDrift: "Members without access package", Examples: "Examples", Previous: "Previous snapshot", Latest: "Newest snapshot", ReportDateTime: "Report time"
@@ -638,12 +643,16 @@
 
     // The Privileged Assets findings of an object: evaluated in this browser for What-if (and for data without
     // findings), else the saved results of all checks (accepted findings left out, with their messages), else the
-    // findings block of the data file.
+    // findings block of the data file. A check that asks for a review (Investigate) is not a finding of the object:
+    // the Findings view lists its results.
     function computeFindings(object) {
         var saved = !state.whatIf && SAVED_PA_BY_OBJECT;
         var inBrowser = !saved && (state.whatIf || !FINDINGS_BY_OBJECT);
         var found = saved ? Object.keys(SAVED_PA_BY_OBJECT[object.objectId] || {}) : inBrowser ? FINDING_RULES.compute(object, findingEnv()) : (FINDINGS_BY_OBJECT[object.objectId] || []);
-        return found.filter(function (key) { return paRule(key) && !(inBrowser && acceptedInFile(paRule(key).id, object.objectId)); }).sort(function (a, b) { return paOrder(a) - paOrder(b); });
+        return found.filter(function (key) {
+            var rule = paRule(key);
+            return rule && !rule.investigate && !(inBrowser && acceptedInFile(rule.id, object.objectId));
+        }).sort(function (a, b) { return paOrder(a) - paOrder(b); });
     }
 
     function paRule(key) { return PA_RULE_BY_KEY[key] || SAVED_PA_RULE_BY_KEY[key] || null; }
@@ -686,7 +695,7 @@
             SAVED_PA_BY_OBJECT = {};
             savedPa.forEach(function (rule) {
                 SAVED_PA_RULE_BY_KEY[rule.key] = rule;
-                if (rule.status !== "Failed") return;
+                if (ruleState(rule) !== "Failed") return;
                 rule.results.forEach(function (result) {
                     if (!objectsById[result.objectId]) return;
                     var byRule = SAVED_PA_BY_OBJECT[result.objectId] = SAVED_PA_BY_OBJECT[result.objectId] || {};
@@ -695,7 +704,7 @@
             });
         }
         SAVED_RULES.forEach(function (rule) {
-            if (rule.area === "PrivilegedAssets" || rule.status !== "Failed") return;
+            if (rule.area === "PrivilegedAssets" || ruleState(rule) !== "Failed") return;
             var byObject = {};
             rule.results.forEach(function (result) {
                 if (!objectsById[result.objectId]) { savedFindingsState.outside++; outsideRules[rule.id] = true; return; }
@@ -1567,7 +1576,13 @@
     }
 
     // ---- Findings view: the findings of the checks by category ----------------------------------------------
-    var STATUS_ICON = { Failed: "✕", Error: "!", Passed: "✓", Skipped: "–", Excluded: "⊘" };
+    var STATUS_ICON = { Failed: "✕", Investigate: "?", Error: "!", Passed: "✓", Skipped: "–", Excluded: "⊘" };
+
+    // The shown status of a check (see STATUS_ORDER): a failed check of an Investigate rule is "Investigate".
+    function ruleState(rule) { return rule.status === "Failed" && rule.investigate ? "Investigate" : rule.status; }
+
+    // "2 failed, 1 to investigate": a status in a count.
+    function statusWord(status) { return status === "Investigate" ? "to investigate" : status.toLowerCase(); }
     // AdminTierLevel of a result (0/1/2, see ConvertTo-EntraOpsAdminTierLevel) for objects outside the inventory.
     var LEVEL_TIER = ["ControlPlane", "ManagementPlane", "UserAccess"];
     // Objects (result groups) listed in the panel of a check before "Show all".
@@ -1637,7 +1652,7 @@
 
     function ruleMatches(rule, skip) {
         if (ruleFilters.search && rule.search.indexOf(ruleFilters.search) < 0) return false;
-        if (skip !== "status" && ruleFilters.status && rule.status !== ruleFilters.status) return false;
+        if (skip !== "status" && ruleFilters.status && ruleState(rule) !== ruleFilters.status) return false;
         if (skip !== "severity" && ruleFilters.severity && rule.severity !== ruleFilters.severity) return false;
         if (skip !== "category" && ruleFilters.category && rule.category !== ruleFilters.category) return false;
         return true;
@@ -1675,7 +1690,7 @@
         if (!expired.length) return "";
         var dates = Array.from(new Set(expired.map(function (result) { return String(result.exception.ExpiresOn).slice(0, 10); }))).sort();
         return expired.length + (expired.length === 1 ? " exception" : " exceptions") + " expired (" + dates.slice(0, 3).join(", ") + (dates.length > 3 ? ", …" : "") + ") since the last evaluation: " +
-            (expired.length === 1 ? "its finding is" : "their findings are") + " open again. The status \"" + rule.status + "\" and the counts are from the last evaluation - run New-EntraOpsReportingData to regenerate the report data.";
+            (expired.length === 1 ? "its finding is" : "their findings are") + " open again. The status \"" + ruleState(rule) + "\" and the counts are from the last evaluation - run New-EntraOpsReportingData to regenerate the report data.";
     }
 
     // A check that passes only because risks are accepted: the control isn't met (the Maester Pack skips its test).
@@ -1699,9 +1714,20 @@
         return { Error: "Evaluation error", Excluded: "Excluded" }[rule.status] || "";
     }
 
-    // A note of an evaluated check (for example unresolved groups or a hint for a setting), shown with its results.
-    function ruleNote(rule) {
-        return (rule.status === "Failed" || rule.status === "Passed") && rule.reason ? rule.reason : "";
+    // The notes of an evaluated check (for example unresolved groups or a hint for a setting), shown in its panel:
+    // one entry each, else the reason of results without notes.
+    function ruleNotes(rule) {
+        if (rule.status !== "Failed" && rule.status !== "Passed") return [];
+        return rule.notes && rule.notes.length ? rule.notes : rule.reason ? [rule.reason] : [];
+    }
+
+    // The list only says that a check has notes: they can be long (a sentence per policy), so they are read in its panel.
+    function ruleNoteHint(rule) {
+        var notes = ruleNotes(rule);
+        if (!notes.length) return "";
+        // Text, not a button: a click on the row opens the check, and its title is the keyboard target.
+        return '<span class="muted pai-small pai-rule-note-hint" title="' + esc(notes.join("\n")) + '">' +
+            '<span aria-hidden="true">ⓘ </span>' + esc(notes.length + (notes.length === 1 ? " note" : " notes")) + "</span>";
     }
 
     // Without any check result, one card with the command to run replaces the tiles, filters and list.
@@ -1716,8 +1742,8 @@
         }
         var counts = {}, failedBySeverity = {};
         rules.forEach(function (rule) {
-            counts[rule.status] = (counts[rule.status] || 0) + 1;
-            if (rule.status === "Failed") failedBySeverity[rule.severity] = (failedBySeverity[rule.severity] || 0) + 1;
+            counts[ruleState(rule)] = (counts[ruleState(rule)] || 0) + 1;
+            if (ruleState(rule) === "Failed") failedBySeverity[rule.severity] = (failedBySeverity[rule.severity] || 0) + 1;
         });
         var tiles = [
             { key: "", label: "Checks", value: rules.length, sub: categoryGroups(rules, function (rule) { return rule; }).length + " categories", title: "EntraOps checks of the saved evaluation" },
@@ -1727,11 +1753,12 @@
                     return failedBySeverity[severity] + " " + severity.toLowerCase() + (index === list.length - 1 ? (counts.Failed === 1 ? " check" : " checks") : "");
                 }).join(" · ") || "No failed checks"
             },
+            { key: "Investigate", label: "Investigate", value: counts.Investigate || 0, sub: "Findings to review, not necessarily to fix", cls: "pai-stat-investigate", title: "Checks that ask for a review of their findings: confirm that each one is intended, then change it or accept it with an exception" },
             { key: "Error", label: "Error", value: counts.Error || 0, sub: "The evaluation failed", cls: "pai-stat-error" },
             { key: "Passed", label: "Passed", value: counts.Passed || 0, sub: "Evaluated without affected objects", cls: "pai-stat-passed" },
             { key: "Skipped", label: "Skipped", value: counts.Skipped || 0, sub: "Data missing or nothing to evaluate", cls: "pai-stat-neutral" },
             { key: "Excluded", label: "Excluded", value: counts.Excluded || 0, sub: "Excluded in EntraOpsConfig.json or deprecated", cls: "pai-stat-neutral" }
-        ].filter(function (tile) { return tile.key !== "Error" && tile.key !== "Excluded" || tile.value; });
+        ].filter(function (tile) { return tile.key !== "Error" && tile.key !== "Excluded" && tile.key !== "Investigate" || tile.value; });
         if (exceptionsEnabled && Object.keys(exceptions).concat(Object.keys(fileExceptions)).length) {
             var keys = exceptionKeys();
             var count = function (test) { return keys.filter(test).length; };
@@ -1749,7 +1776,7 @@
         }
         statTilesHtml($("paiRuleStats"), tiles, "data-rule-stat");
         $("paiRuleBar").innerHTML = STATUS_ORDER.filter(function (status) { return counts[status]; }).map(function (status) {
-            return '<span class="pai-bar-' + status.toLowerCase() + '" style="flex-grow:' + counts[status] + '" title="' + esc(counts[status] + " " + status.toLowerCase()) + '"></span>';
+            return '<span class="pai-bar-' + status.toLowerCase() + '" style="flex-grow:' + counts[status] + '" title="' + esc(counts[status] + " " + statusWord(status)) + '"></span>';
         }).join("");
     }
 
@@ -1766,6 +1793,36 @@
         }
         note.hidden = !text;
         note.innerHTML = text ? "<p>" + text + "</p>" : "";
+    }
+
+    // Data gaps of the object classification: they link to the Object Classification view and to the documentation of
+    // the classification sources (custom security attributes, Alternate Tier Level Attributes, Object Classification File).
+    var CLASSIFICATION_GAPS = ["ObjectTierCoverageLow", "ObjectClassificationFileMissing"];
+    var CLASSIFICATION_DOCS_URL = "https://www.entraops.com/docs/core/index.html#classification-sources";
+
+    function classificationGapHelp() {
+        var help = document.createElement("div");
+        help.className = "muted pai-small pai-data-gap-help";
+        help.appendChild(document.createTextNode("Classify objects: "));
+        var view = document.createElement("a");
+        view.href = "index.html?view=classification";
+        view.setAttribute("data-gap-view", "classification");
+        view.textContent = "Object Classification view";
+        view.addEventListener("click", function (ev) {
+            ev.preventDefault();
+            setView("classification", true);
+            window.scrollTo(0, 0);
+        });
+        help.appendChild(view);
+        help.appendChild(document.createTextNode(" · "));
+        var docs = document.createElement("a");
+        docs.href = CLASSIFICATION_DOCS_URL;
+        docs.target = "_blank";
+        docs.rel = "noopener noreferrer";
+        docs.setAttribute("data-gap-docs", "classification");
+        docs.textContent = "Classification sources (documentation)";
+        help.appendChild(docs);
+        return help;
     }
 
     // Data gaps of the saved evaluation (DataGaps of findings.json, EntraOps 1.2.0 or later): data that was missing, so
@@ -1813,6 +1870,7 @@
                 });
                 item.appendChild(checks);
             }
+            if (CLASSIFICATION_GAPS.indexOf(String(gap.Code || "")) >= 0) item.appendChild(classificationGapHelp());
             list.appendChild(item);
         });
         box.appendChild(title);
@@ -1857,13 +1915,13 @@
         if (!rules.length) return;
         var statusCounts = {}, severityCounts = {}, categoryCounts = {}, statusTotal = 0, severityTotal = 0, categoryTotal = 0;
         rules.forEach(function (rule) {
-            if (ruleMatches(rule, "status")) { statusTotal++; statusCounts[rule.status] = (statusCounts[rule.status] || 0) + 1; }
+            if (ruleMatches(rule, "status")) { statusTotal++; statusCounts[ruleState(rule)] = (statusCounts[ruleState(rule)] || 0) + 1; }
             if (ruleMatches(rule, "severity")) { severityTotal++; severityCounts[rule.severity] = (severityCounts[rule.severity] || 0) + 1; }
             if (ruleMatches(rule, "category")) { categoryTotal++; categoryCounts[rule.category] = (categoryCounts[rule.category] || 0) + 1; }
         });
         var pill = function (facet, value, label, count, prefix) { return EntraOpsFilters.pill(ruleFilters, facet, value, label, count, { prefix: prefix }); };
         $("paiRuleStatusPills").innerHTML = pill("status", "", "All", statusTotal) + STATUS_ORDER.filter(function (status) {
-            return (status !== "Excluded" && status !== "Error") || statusCounts[status] || ruleFilters.status === status;
+            return (status !== "Excluded" && status !== "Error" && status !== "Investigate") || statusCounts[status] || ruleFilters.status === status;
         }).map(function (status) {
             return pill("status", status, status, statusCounts[status] || 0, '<span class="pai-status-dot pai-status-' + status.toLowerCase() + '" aria-hidden="true"></span>');
         }).join("");
@@ -1882,20 +1940,21 @@
         $("paiRuleCollapseAll").disabled = !groups.length;
         $("paiRuleList").innerHTML = groups.map(function (group) {
             var list = group.entries.sort(function (a, b) {
-                return STATUS_ORDER.indexOf(a.status) - STATUS_ORDER.indexOf(b.status) || SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || a.id.localeCompare(b.id);
+                return STATUS_ORDER.indexOf(ruleState(a)) - STATUS_ORDER.indexOf(ruleState(b)) || SEVERITY_RANK[a.severity] - SEVERITY_RANK[b.severity] || a.id.localeCompare(b.id);
             });
             var summary = STATUS_ORDER.map(function (status) {
-                var count = list.filter(function (rule) { return rule.status === status; }).length;
-                return count ? '<span class="pai-rule-count"><span class="pai-status-dot pai-status-' + status.toLowerCase() + '"></span>' + count + " " + status.toLowerCase() + "</span>" : "";
+                var count = list.filter(function (rule) { return ruleState(rule) === status; }).length;
+                return count ? '<span class="pai-rule-count"><span class="pai-status-dot pai-status-' + status.toLowerCase() + '"></span>' + count + " " + statusWord(status) + "</span>" : "";
             }).join("");
             return ruleGroups.open(group.key) + ruleGroups.head(group.key, group.title, summary) + ruleGroups.body(group.key, '<div class="table-wrap"><table class="grid-table pai-rule-table"><thead><tr><th class="no-sort pai-rcol-status">Status</th><th class="no-sort">Check</th><th class="no-sort pai-rcol-sev">Severity</th><th class="no-sort pai-rcol-affected">Affected objects</th><th class="no-sort pai-rcol-source">Source</th></tr></thead><tbody>' +
                 list.map(function (rule) {
                     // The status names Error and Excluded; skipped checks tell "Not applicable" and "Data missing" apart.
                     var reasonPrefix = rule.status === "Skipped" && (rule.reasonCode === "NotApplicable" || rule.reasonCode === "MissingData") ? ruleReasonLabel(rule) + ": " : "";
-                    var reason = ruleReason(rule) ? reasonPrefix + ruleReason(rule) : ruleNote(rule) ? "Note: " + ruleNote(rule) : "";
-                    return '<tr class="pai-rule-row" data-rule="' + esc(rule.id) + '"><td class="pai-rc-status">' + statusBadge(rule.status) + riskAcceptedChip(rule) + "</td>" +
+                    var reason = ruleReason(rule) ? reasonPrefix + ruleReason(rule) : "";
+                    return '<tr class="pai-rule-row" data-rule="' + esc(rule.id) + '"><td class="pai-rc-status">' + statusBadge(ruleState(rule)) + riskAcceptedChip(rule) + "</td>" +
                         '<td class="pai-rc-check"><button type="button" class="pai-link" data-rule-open="' + esc(rule.id) + '">' + esc(rule.checkTitle) + '</button><div class="muted pai-small">' +
                         esc([rule.id, rule.title].filter(Boolean).join(" · ")) + "</div>" + (reason ? '<div class="muted pai-small pai-rule-why">' + esc(reason) + "</div>" : "") +
+                        (ruleNoteHint(rule) ? "<div>" + ruleNoteHint(rule) + "</div>" : "") +
                         (ruleStaleNote(rule) ? '<div class="pai-small pai-rule-stale">' + esc(ruleStaleNote(rule)) + "</div>" : "") + "</td>" +
                         '<td class="pai-rc-sev"><span class="pai-sev ' + severityClass(rule.severity) + '">' + esc(rule.severity) + "</span></td>" +
                         '<td class="pai-rc-affected"><span class="pai-rc-label">Affected objects: </span>' + ruleAffected(rule) + "</td>" +
@@ -2088,9 +2147,9 @@
         var evaluated = rule.status === "Failed" || rule.status === "Passed";
         $("paiRuleKicker").textContent = "Check · " + rule.categoryTitle;
         $("paiRuleTitle").textContent = rule.checkTitle;
-        $("paiRuleChips").innerHTML = statusBadge(rule.status) + riskAcceptedChip(rule) + '<span class="pai-sev ' + severityClass(rule.severity) + '">' + esc(rule.severity) + "</span>" +
+        $("paiRuleChips").innerHTML = statusBadge(ruleState(rule)) + riskAcceptedChip(rule) + '<span class="pai-sev ' + severityClass(rule.severity) + '">' + esc(rule.severity) + "</span>" +
             '<span class="pai-rule-id" title="EntraOps check">' + esc(rule.id) + "</span>";
-        $("paiRuleBlade").className = "drawer pai-blade " + (rule.status === "Failed" ? severityClass(rule.severity) : "pai-blade-" + rule.status.toLowerCase()) + (panelOpen("paiRuleBlade") ? " open" : "");
+        $("paiRuleBlade").className = "drawer pai-blade " + (ruleState(rule) === "Failed" ? severityClass(rule.severity) : "pai-blade-" + ruleState(rule).toLowerCase()) + (panelOpen("paiRuleBlade") ? " open" : "");
 
         // Objects, results (for example one per role assignment of an object) and the evaluated instances.
         var stats = [["Affected objects", evaluated ? esc(rule.objectCount) : "–"], ["Results", evaluated ? esc(rule.failedCount) : "–"], ["Evaluated", evaluated ? esc(rule.evaluatedCount) : "–"]].map(function (stat) {
@@ -2103,7 +2162,7 @@
         var actions = (area.href ? '<a class="btn small" href="' + esc(area.href({ objectId: "" }).replace(/#asset=$/, "")) + '">Open ' + esc(area.report) + " &#8599;</a>" : "") +
             (rule.maesterTestId ? ' <a class="btn small" href="' + esc(MAESTER_PACK_TESTS + "Test." + rule.maesterTestId + ".md") + '" target="_blank" rel="noopener noreferrer">Maester test ' + esc(rule.maesterTestId) + " &#8599;</a>" : "");
         var reasonLabel = ruleReasonLabel(rule);
-        var note = ruleNote(rule);
+        var notes = ruleNotes(rule);
         var rating = function (label, level, text) {
             return level ? '<div class="pai-rating"><div class="pai-rating-head"><span class="pai-rating-label">' + esc(label) + '</span><span class="pai-level pai-level-' + esc(level.toLowerCase()) + '">' + esc(level) + "</span></div>" +
                 (text ? '<div class="muted pai-small">' + esc(text) + "</div>" : "") + "</div>" : "";
@@ -2113,7 +2172,9 @@
         $("paiRuleBody").innerHTML = '<div class="pai-blade-stats pai-blade-stats-3">' + stats + "</div>" + (actions ? '<div class="pai-drawer-actions">' + actions + "</div>" : "") +
             (reasonLabel ? '<div class="callout scope pai-rule-reason"><b>' + esc(reasonLabel) + ":</b> " + esc(ruleReason(rule)) +
                 (rule.status === "Excluded" && !rule.reason ? " (<code>Findings.ExcludedRules</code> or the excluded risk flags)" : "") + "</div>" : "") +
-            (note ? '<div class="callout pai-rule-note" role="note"><b>Note:</b> ' + esc(note) + "</div>" : "") +
+            (notes.length === 1 ? '<div class="callout pai-rule-note" role="note"><b>Note:</b> ' + esc(notes[0]) + "</div>" : "") +
+            (notes.length > 1 ? '<div class="callout pai-rule-note" role="note"><b>Notes (' + notes.length + ")</b><ul class=\"pai-rule-note-list\">" +
+                notes.map(function (text) { return "<li>" + esc(text) + "</li>"; }).join("") + "</ul></div>" : "") +
             ruleAcceptedInfo(rule) + ruleUnclassifiedInfo(rule) +
             (rule.description ? '<details class="drawer-section" open><summary>Description</summary><div class="pai-md pai-drawer-pad">' + renderMarkdown(rule.description) + "</div></details>" : "") +
             (rule.remediation ? '<details class="drawer-section" open><summary>Remediation action</summary><div class="pai-md pai-drawer-pad">' + renderMarkdown(rule.remediation) + "</div></details>" : "") +

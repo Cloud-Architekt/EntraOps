@@ -38,7 +38,7 @@ Describe 'Tenant Governance and Privilege History findings' {
             & $Resource 'microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy' 'Forever' ([ordered]@{ Id = 'pol1'; DisplayName = 'Forever'; AccessPackageId = 'pk1'; DurationInDays = 0; AccessReviewSettings = @{ IsEnabled = $false }; RequestApprovalSettings = @{ IsApprovalRequired = $true } })
             & $Resource 'microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy' 'Reviewed' ([ordered]@{ Id = 'pol2'; DisplayName = 'Reviewed'; AccessPackageId = 'pk1'; DurationInDays = 30; AccessReviewSettings = @{ IsEnabled = $true }; RequestApprovalSettings = @{ IsApprovalRequired = $true } })
             & $Resource 'microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy' 'Users' ([ordered]@{ Id = 'pol3'; DisplayName = 'Users'; AccessPackageId = 'pk2'; DurationInDays = 0; AccessReviewSettings = @{ IsEnabled = $false } })
-            & $Resource 'microsoft.entra.conditionalaccesspolicy' 'Require MFA' ([ordered]@{ Id = 'ca1'; DisplayName = 'Require MFA'; State = 'enabled'; ExcludeUsers = @('breakglass@contoso.com'); ExcludeGroups = @('CP Admins') })
+            & $Resource 'microsoft.entra.conditionalaccesspolicy' 'Require MFA' ([ordered]@{ Id = 'ca1'; DisplayName = 'Require MFA'; State = 'enabled'; ExcludeUsers = @('breakglass@contoso.com'); ExcludeGroups = @('CP Admins'); AuthenticationContexts = @('c1') })
             & $Resource 'microsoft.entra.conditionalaccesspolicy' 'Block legacy' ([ordered]@{ Id = 'ca2'; DisplayName = 'Block legacy'; State = 'enabled'; ExcludeUsers = @('breakglass@contoso.com'); ExcludeGroups = @() })
             & $Resource 'microsoft.entra.conditionalaccesspolicy' 'Disabled' ([ordered]@{ Id = 'ca3'; DisplayName = 'Disabled'; State = 'disabled'; ExcludeGroups = @('CP Admins') })
             & $Resource 'microsoft.entra.administrativeunit' 'Dynamic' ([ordered]@{ Id = $script:Units.Dynamic; DisplayName = 'Dynamic'; MembershipType = 'Dynamic'; MembershipRule = '(user.department -eq "IT")' })
@@ -56,12 +56,13 @@ Describe 'Tenant Governance and Privilege History findings' {
                     @{ sys = 'EntraID'; roleId = $script:Roles.ManagementPlane; roleClass = 'ManagementPlane' }
                 )
             })
-        $EamObject = { param($Id, $Type, $Upn, $Name, $Tier, $Units = @()) [ordered]@{ objectId = $Id; objectType = $Type; objectUserPrincipalName = $Upn; objectDisplayName = $Name; objectAdminTierLevelName = $Tier; assignedAdministrativeUnits = @($Units | ForEach-Object { @{ id = $_; displayName = 'AU' } }) } }
+        $EamObject = { param($Id, $Type, $Upn, $Name, $Tier, $Units = @(), $RoleAssignments = @()) [ordered]@{ objectId = $Id; objectType = $Type; objectUserPrincipalName = $Upn; objectDisplayName = $Name; objectAdminTierLevelName = $Tier; assignedAdministrativeUnits = @($Units | ForEach-Object { @{ id = $_; displayName = 'AU' } }); roleAssignments = @($RoleAssignments) } }
         Write-TestDataFile "$script:Root/EamDashboard/data/eam-dashboard-data.js" 'ENTRAOPS_EAM_DATA' ([ordered]@{
                 objects = @(
                     & $EamObject (Get-TestId 1) 'user' 'breakglass@contoso.com' 'Break glass' 'ControlPlane'
                     & $EamObject (Get-TestId 2) 'group' '' 'CP Admins' 'ControlPlane'
-                    & $EamObject (Get-TestId 3) 'user' 'admin@contoso.com' 'Admin' 'ManagementPlane' @($script:Units.Dynamic, $script:Units.Assigned)
+                    # The current assignment of the Management Plane role keeps it in the scope of the role setting rules.
+                    & $EamObject (Get-TestId 3) 'user' 'admin@contoso.com' 'Admin' 'ManagementPlane' @($script:Units.Dynamic, $script:Units.Assigned) @(@{ roleDefinitionId = $script:Roles.ManagementPlane; roleSystem = 'EntraID'; classification = @(@{ adminTierLevelName = 'ManagementPlane' }) })
                     & $EamObject (Get-TestId 4) 'user' 'user@contoso.com' 'User' 'UserAccess' @($script:Units.DynamicUnprivileged)
                 )
             })
@@ -115,7 +116,7 @@ Describe 'Tenant Governance and Privilege History findings' {
         # Without Findings.EmergencyAccessAccounts the account excluded from every enabled policy is reported, too.
         $script:Results['conditionalAccessControlPlaneExclusion'].Results[0].Evidence.ExcludedControlPlane | Should -Be @('breakglass@contoso.com', 'CP Admins')
         $script:Results['newControlPlaneAccess'].Results[0].Message | Should -Be "Control Plane object 'User u1' got the Control Plane role 'Role ra2' (EntraID) between 2026-10-19 and 2026-10-26."
-        # The breaches are counted like EO.1001 and EO.1003, not taken from the totals of the chart (5 and 7).
+        # The breaches are counted like EO.1001 and EO.1002, not taken from the totals of the chart (5 and 7).
         $script:Results['tierBreachIncrease'].Results[0].Message | Should -Be "Management Plane object 'User u2' holds the Control Plane role 'Role ra4' (EntraID), a new tier breach between 2026-10-19 and 2026-10-26 (1 tier breaches before, 2 now)."
         $script:Results['tierBreachIncrease'].Results[0].Instance.AdminTierLevel | Should -Be 1
         $script:Results['tierBreachIncrease'].Results[0].Evidence.RoleTierLevelName | Should -Be 'ControlPlane'
@@ -206,6 +207,59 @@ Describe 'Tenant Governance and Privilege History findings' {
         $Text | Should -Match "Findings.ExcludedRules: 'EO.9999' matches no finding rule.*EO.1001, EO.1002"
     }
 
+    It 'notes Tenant Governance resource types exported with errors on the rules that read them, but not the known export limitation' {
+        $Folder = Join-Path $TestDrive 'snapshot-health'
+        Copy-Item -LiteralPath $script:Root -Destination $Folder -Recurse
+        $Path = "$Folder/ConfigurationAnalyzer/data/configuration-analyzer-data.js"
+        $Content = Get-Content -LiteralPath $Path -Raw
+        $Data = $Content.Substring($Content.IndexOf('=') + 1).TrimEnd().TrimEnd(';') | ConvertFrom-Json -AsHashtable -DateKind String
+        $Policy = 'microsoft.entra.entitlementmanagementaccesspackageassignmentpolicy'
+        $Data.snapshotHealth = [ordered]@{
+            status = 'partiallySuccessful'; isComplete = $false; isStale = $false; ageHours = 1; maxAgeHours = 30
+            staleResourceTypes = @('microsoft.securityandcompliance.deviceconfigurationpolicy')
+            resourceTypeStates = @(
+                [ordered]@{ resourceType = 'microsoft.entra.conditionalaccesspolicy'; status = 'PublishedWithErrors'; retainedResourceCount = 0 }
+                [ordered]@{ resourceType = $Policy; status = 'PublishedWithErrors'; retainedResourceCount = 0 }
+                # No rule reads this type: not a gap of the findings.
+                [ordered]@{ resourceType = 'microsoft.securityandcompliance.deviceconfigurationpolicy'; status = 'PreservedStale'; retainedResourceCount = 0 }
+            )
+            diagnostics = @(
+                [ordered]@{ resourceType = 'microsoft.entra.conditionalaccesspolicy'; errorCategory = 'ExportError'; errorCode = 'Request_ResourceNotFound'; occurrences = 2; message = "Couldn't find ExcludedGroup '<id>', that is defined in policy 'Block legacy'. Skipping group. [Request_ResourceNotFound] : Resource '<id>' does not exist." }
+                [ordered]@{ resourceType = $Policy; errorCategory = 'ExportError'; errorCode = 'Request_ResourceNotFound'; occurrences = 49; message = "[Request_ResourceNotFound] : Resource '<id>' does not exist or one of its queried reference-property objects are not present." }
+            )
+        }
+        "window.ENTRAOPS_CONFIGANALYZER_DATA = $($Data | ConvertTo-Json -Depth 20 -Compress);" | Set-Content -LiteralPath $Path
+
+        $Results = @{}
+        foreach ($Result in Invoke-EntraOpsFindingEvaluation -Area TenantGovernance -ReportPath $Folder -ConfigFilePath (Join-Path $TestDrive 'none.json') -WarningAction SilentlyContinue) { $Results[$Result.Key] = $Result }
+        $Gap = @($Results['conditionalAccessControlPlaneExclusion'].DataGaps | Where-Object Code -eq 'TenantGovernanceResourceTypeIncomplete')
+        $Gap.Count | Should -Be 1
+        $Gap[0].Message | Should -BeLike "*microsoft.entra.conditionalaccesspolicy (2 error(s), for example: Couldn't find ExcludedGroup '<id>', that is defined in policy 'Block legacy'. Skipping group.)"
+        $Gap[0].Message | Should -Not -BeLike "*$Policy*"
+        @($Results['accessPackageExpiration'].DataGaps).Count | Should -Be 0
+        @($Results.Values | ForEach-Object { $_.DataGaps } | Where-Object Code -eq 'TenantGovernanceResourceTypeStale').Count | Should -Be 0
+    }
+
+    It 'notes a risk to use up the monthly snapshot quota on the rules that read the snapshot' {
+        $Folder = Join-Path $TestDrive 'snapshot-quota'
+        Copy-Item -LiteralPath $script:Root -Destination $Folder -Recurse
+        $Path = "$Folder/ConfigurationAnalyzer/data/configuration-analyzer-data.js"
+        $Content = Get-Content -LiteralPath $Path -Raw
+        $Data = $Content.Substring($Content.IndexOf('=') + 1).TrimEnd().TrimEnd(';') | ConvertFrom-Json -AsHashtable -DateKind String
+        $Data.snapshotHealth = [ordered]@{
+            status = 'succeeded'; isComplete = $true; isStale = $false; ageHours = 1; maxAgeHours = 30; staleResourceTypes = @(); resourceTypeStates = @(); diagnostics = @()
+            quotaEstimate = [ordered]@{ extractedResourceCount = 2340; snapshotScheduledCron = '0 6 * * *'; snapshotsPerMonth = 31; monthlyResourceCount = 72540; monthlyQuota = 20000; atRisk = $true }
+        }
+        "window.ENTRAOPS_CONFIGANALYZER_DATA = $($Data | ConvertTo-Json -Depth 20 -Compress);" | Set-Content -LiteralPath $Path
+
+        $Results = @{}
+        foreach ($Result in Invoke-EntraOpsFindingEvaluation -Area TenantGovernance -ReportPath $Folder -ConfigFilePath (Join-Path $TestDrive 'none.json') -WarningAction SilentlyContinue) { $Results[$Result.Key] = $Result }
+        $Gap = @($Results['conditionalAccessControlPlaneExclusion'].DataGaps | Where-Object Code -eq 'TenantGovernanceQuotaRisk')
+        $Gap.Count | Should -Be 1
+        $Gap[0].Message | Should -BeLike "The last Tenant Governance snapshot extracted 2,340 resources; at the schedule of SnapshotScheduledCron ('0 6 * * *', about 31 snapshots a month) that is about 72,540 of the 20,000 resources*"
+        @($Results['accessPackageExpiration'].DataGaps | Where-Object Code -eq 'TenantGovernanceQuotaRisk').Count | Should -Be 1
+    }
+
     It 'skips the PIM role setting rules with missing data when no privileged role has the setting in the snapshot' {
         $Folder = Join-Path $TestDrive 'pim-without-settings'
         Copy-Item -LiteralPath $script:Root -Destination $Folder -Recurse
@@ -237,7 +291,7 @@ Describe 'Tenant Governance and Privilege History findings' {
     Context 'Conditional Access exclusions of Control Plane users and groups' {
         BeforeAll {
             # A Reports folder with the given Conditional Access policies and the objects of the shared fixture.
-            function New-TestConditionalAccessData([string]$Name, [object[]]$Policies) {
+            function New-TestConditionalAccessData([string]$Name, [object[]]$Policies, [scriptblock]$Edit) {
                 $Folder = Join-Path $TestDrive $Name
                 Copy-Item -LiteralPath $script:Root -Destination $Folder -Recurse
                 $Path = "$Folder/ConfigurationAnalyzer/data/configuration-analyzer-data.js"
@@ -250,9 +304,17 @@ Describe 'Tenant Governance and Privilege History findings' {
                     $Data.blobs["ca$Number"] = [ordered]@{ resourceType = 'microsoft.entra.conditionalaccesspolicy'; properties = $Policy }
                     $Data.snapshots[0].resources += [ordered]@{ p = "microsoft.entra.conditionalaccesspolicy/test/$Number.json"; h = "ca$Number" }
                 }
+                if ($Edit) { & $Edit $Data }
                 "window.ENTRAOPS_CONFIGANALYZER_DATA = $($Data | ConvertTo-Json -Depth 20 -Compress);" | Set-Content -LiteralPath $Path
                 $Folder
             }
+            function Get-TestAuthContextResult([string]$ReportPath) {
+                $ByKey = @{}
+                foreach ($Result in Invoke-EntraOpsFindingEvaluation -Area TenantGovernance, PimRequestFlow -ReportPath $ReportPath -ConfigFilePath (Join-Path $TestDrive 'none.json')) { $ByKey[$Result.Key] = $Result }
+                $ByKey
+            }
+            # The role setting 'CP short' requires an authentication context instead of MFA.
+            $script:ContextInsteadOfMfa = { param($Data) $Setting = ($Data.blobs.Values | Where-Object { $_.properties.DisplayName -eq 'CP short' }).properties; $Setting['ActivationReqMFA'] = $false }
             function Get-TestConditionalAccessResult([string]$ReportPath) {
                 Invoke-EntraOpsFindingEvaluation -Area TenantGovernance -ReportPath $ReportPath -ConfigFilePath (Join-Path $TestDrive 'none.json') | Where-Object Key -eq 'conditionalAccessControlPlaneExclusion'
             }
@@ -277,7 +339,76 @@ Describe 'Tenant Governance and Privilege History findings' {
             @($Result.Results.Evidence.ExcludedControlPlane | Select-Object -Unique) | Should -Be @('CP Admins')
             # The reason points to the setting.
             $Result.ReasonCode | Should -Be 'Note'
-            $Result.Reason | Should -BeLike "2 of 2 failed policies only exclude 'CP Admins'*set Findings.EmergencyAccessAccounts*"
+            $Result.Reason | Should -BeLike "2 of 2 policies with a reported exclusion only exclude 'CP Admins'*set Findings.EmergencyAccessAccounts*"
+        }
+
+        It 'reports three or more policies that only exclude the same Control Plane group as one result' {
+            $Folder = New-TestConditionalAccessData 'ca-collapsed' @(
+                [ordered]@{ Id = 'ca1'; DisplayName = 'Require MFA'; State = 'enabled'; ExcludeGroups = @('CP Admins') }
+                [ordered]@{ Id = 'ca2'; DisplayName = 'Block legacy'; State = 'enabled'; ExcludeGroups = @('CP Admins') }
+                [ordered]@{ Id = 'ca3'; DisplayName = 'Require device'; State = 'enabled'; ExcludeGroups = @('CP Admins') }
+                [ordered]@{ Id = 'ca4'; DisplayName = 'Require terms'; State = 'enabled'; ExcludeUsers = @('breakglass@contoso.com'); ExcludeGroups = @('CP Admins') }
+                [ordered]@{ Id = 'ca5'; DisplayName = 'No exclusion'; State = 'enabled' }
+            )
+            $Result = Get-TestConditionalAccessResult $Folder
+            # The three policies with the same single exclusion, the policy with another exclusion, and the passing policy.
+            $Result.EvaluatedCount | Should -Be 3
+            $Result.FailedCount | Should -Be 2
+            $Group = $Result.Results | Where-Object { $_.Instance.DisplayName -eq 'CP Admins' }
+            $Group.Instance.ObjectType | Should -Be 'group'
+            $Group.Instance.ObjectId | Should -Be (Get-TestId 2)
+            @($Group.Evidence.Policies.DisplayName) | Should -Be @('Require MFA', 'Block legacy', 'Require device')
+            $Group.Message | Should -BeLike "3 enabled Conditional Access policies do not apply to the excluded Control Plane group 'CP Admins'*Require MFA, Block legacy, Require device."
+            ($Result.Results | Where-Object { $_.Instance.DisplayName -eq 'Require terms' }).Evidence.ExcludedControlPlane | Should -Be @('breakglass@contoso.com', 'CP Admins')
+        }
+
+        It 'fails a required authentication context that no enabled Conditional Access policy targets (EO.3006, EO.3009)' {
+            $Folder = New-TestConditionalAccessData 'context-none' @(
+                [ordered]@{ Id = 'ca1'; DisplayName = 'Other context'; State = 'enabled'; AuthenticationContexts = @('c2') }
+                [ordered]@{ Id = 'ca2'; DisplayName = 'Disabled'; State = 'disabled'; AuthenticationContexts = @('c1') }
+            ) $script:ContextInsteadOfMfa
+            $Results = Get-TestAuthContextResult $Folder
+            $Role = $Results['controlPlaneActivationAuthContext'].Results | Where-Object { $_.Instance.DisplayName -eq 'CP short' }
+            $Role.Message | Should -Be "The activation of the Control Plane role 'CP short' requires the authentication context 'c1', but no enabled Conditional Access policy targets it, so it enforces nothing."
+            $Role.Evidence.AuthenticationContextPolicy.State | Should -Be 'None'
+            $Mfa = $Results['noMfaActivation'].Results | Where-Object { $_.Instance.DisplayName -eq 'CP short' }
+            $Mfa.Message | Should -Be "The Control Plane role 'CP short' can be activated without MFA: it requires the authentication context 'c1', but no enabled Conditional Access policy targets it, so it enforces nothing."
+        }
+
+        It 'does not count a report-only policy as enforcing the authentication context' {
+            $Folder = New-TestConditionalAccessData 'context-report-only' @(
+                [ordered]@{ Id = 'ca1'; DisplayName = 'Pilot'; State = 'enabledForReportingButNotEnforced'; AuthenticationContexts = @('c1') }
+            ) $script:ContextInsteadOfMfa
+            $Results = Get-TestAuthContextResult $Folder
+            $Role = $Results['controlPlaneActivationAuthContext'].Results | Where-Object { $_.Instance.DisplayName -eq 'CP short' }
+            $Role.Message | Should -BeLike "*requires the authentication context 'c1', but only report-only Conditional Access policies target it (Pilot), so it enforces nothing."
+            @($Results['noMfaActivation'].Results.Instance.DisplayName) | Should -Contain 'CP short'
+        }
+
+        It 'matches the authentication context of a role setting by ID with the display name the policy uses' {
+            $Folder = New-TestConditionalAccessData 'context-by-id' @(
+                [ordered]@{ Id = 'ca1'; DisplayName = 'Require reauthentication'; State = 'enabled'; AuthenticationContexts = @('Reauthentication') }
+            ) {
+                param($Data)
+                $Setting = ($Data.blobs.Values | Where-Object { $_.properties.DisplayName -eq 'CP short' }).properties
+                $Setting['ActivationReqMFA'] = $false
+                $Setting['AuthenticationContextId'] = 'c7'
+                $Setting.Remove('AuthenticationContextName')
+                $Data.blobs['context'] = [ordered]@{ resourceType = 'microsoft.entra.authenticationcontextclassreference'; properties = [ordered]@{ Id = 'c7'; DisplayName = 'Reauthentication'; IsAvailable = $true } }
+                $Data.snapshots[0].resources += [ordered]@{ p = 'microsoft.entra.authenticationcontextclassreference/test/c7.json'; h = 'context' }
+            }
+            $Results = Get-TestAuthContextResult $Folder
+            @($Results['controlPlaneActivationAuthContext'].Results.Instance.DisplayName) | Should -Not -Contain 'CP short'
+            @($Results['noMfaActivation'].Results.Instance.DisplayName) | Should -Not -Contain 'CP short'
+        }
+
+        It 'keeps the configured authentication context and notes it when the snapshot has no Conditional Access policies' {
+            $Folder = New-TestConditionalAccessData 'context-unknown' @() $script:ContextInsteadOfMfa
+            $Results = Get-TestAuthContextResult $Folder
+            @($Results['controlPlaneActivationAuthContext'].Results.Instance.DisplayName) | Should -Not -Contain 'CP short'
+            $Results['controlPlaneActivationAuthContext'].Reason | Should -BeLike '1 role(s) require an authentication context on activation, but the Tenant Governance snapshot has no Conditional Access policies*'
+            @($Results['noMfaActivation'].Results.Instance.DisplayName) | Should -Not -Contain 'CP short'
+            $Results['noMfaActivation'].Reason | Should -BeLike '*the Tenant Governance snapshot has no Conditional Access policies*'
         }
 
         It 'reports a Control Plane user excluded from every enabled policy without the setting and names it as candidate' {
@@ -488,7 +619,7 @@ Describe 'Tenant Governance and Privilege History findings' {
         $Result.Status | Should -Be 'Passed'
     }
 
-    It 'counts tier breaches like EO.1001 and EO.1003: Tier 1 is no breach of Tier 1, no Microsoft first-party apps, no delegated permissions' {
+    It 'counts tier breaches like EO.1001 and EO.1002: Tier 1 is no breach of Tier 1, no Microsoft first-party apps, no delegated permissions' {
         $Folder = Join-Path $TestDrive 'history-breach-rules'
         Copy-Item -LiteralPath $script:Root -Destination $Folder -Recurse
         $Assignment = { param($Id, $Tier, $RoleType = 'BuiltInRole') [ordered]@{ roleAssignmentInstanceId = $Id; roleDefinitionName = "Role $Id"; roleSystem = 'EntraID'; roleType = $RoleType; classification = @(@{ adminTierLevelName = $Tier }) } }
@@ -499,7 +630,7 @@ Describe 'Tenant Governance and Privilege History findings' {
             [ordered]@{ objectId = 'ms'; objectType = 'serviceprincipal'; objectDisplayName = 'MS-PIM'; objectAdminTierLevelName = 'UserAccess'; isMicrosoftFirstParty = $true; roleAssignments = @(& $Assignment 'm1' 'ControlPlane') }
             # A delegated Control Plane permission: reported by EO.8003, not as a tier breach.
             [ordered]@{ objectId = 'app'; objectType = 'serviceprincipal'; objectDisplayName = 'App'; objectAdminTierLevelName = 'UserAccess'; roleAssignments = @(& $Assignment 'd1' 'ControlPlane' 'Delegated') }
-            # A group: only users and service principals hold tier breaches, like EO.1001 and EO.1003.
+            # A group: only users and service principals hold tier breaches, like EO.1001 and EO.1002.
             [ordered]@{ objectId = 'grp'; objectType = 'group'; objectDisplayName = 'Group'; objectAdminTierLevelName = 'UserAccess'; roleAssignments = @(& $Assignment 'g1' 'ControlPlane') }
         )
         "window.ENTRAOPS_PRIVILEGE_HISTORY_DATA = $(([ordered]@{ snapshots = @(
@@ -528,7 +659,7 @@ Describe 'Tenant Governance and Privilege History findings' {
 
         $Result = Invoke-EntraOpsFindingEvaluation -Area PrivilegeHistory -ReportPath $Folder -ConfigFilePath (Join-Path $TestDrive 'none.json') | Where-Object Key -eq 'tierBreachIncrease'
         # The User Access role of the unclassified object is no tier breach; the Management Plane role is, counted apart
-        # like EO.1003 (the tier of the object is unknown), so the rule is skipped with the reason.
+        # like EO.1002 (the tier of the object is unknown), so the rule is skipped with the reason.
         @($Result.Results).Count | Should -Be 0
         $Result.UnclassifiedCount | Should -Be 1
         $Result.UnclassifiedResults[0].Evidence['RoleDefinitionName'] | Should -Be 'AuditLog.Read.All'
@@ -623,7 +754,7 @@ Describe 'Tenant Governance and Privilege History findings' {
         $Result.Status | Should -Be 'Failed'
         $Result.FailedCount | Should -Be 2
         $Result.ReasonCode | Should -Be 'Note'
-        $Result.Reason | Should -BeLike 'All 2 evaluated roles fail this check, which suggests the tenant default setting was not changed. Apply it to all roles at once*Update-MgPolicyRoleManagementPolicyRule*'
+        $Result.Reason | Should -BeLike "All 2 evaluated roles fail this check, so the setting was probably never changed from Microsoft's default. PIM keeps one policy per role*Update-MgPolicyRoleManagementPolicyRule*"
     }
 
     It 'converts ISO 8601 durations to hours' {

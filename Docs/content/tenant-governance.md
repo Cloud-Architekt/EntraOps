@@ -143,7 +143,13 @@ resource types without a known direct endpoint. Covered are access package assig
 connected organizations, Conditional Access policies, named locations, authentication strengths,
 authentication contexts, administrative units and role definitions. Types
 whose backing workload could not be reached (`ConnectionError`) or that returned no resource at all
-keep their previous files and are marked `PreservedStale`. Both states keep `IsComplete` at `false`.
+keep their previous files and are marked `PreservedStale`. Both states keep `IsComplete` at `false`,
+with one exception: the snapshot export cannot resolve the group and connected organization members that
+access package assignment policies name as approvers, requestors or reviewers, and reports each as
+`Request_ResourceNotFound` without policy context. When these are the only errors of the type and no policy
+was retained, the policies are current (EntraOps reads their approvers and requestors from Microsoft Graph
+for the Access Package Flow data): the manifest lists the type in `KnownLimitationResourceTypes`, marks the
+diagnostics `KnownLimitation`, and the snapshot counts as complete.
 A `PreservedStale` type records `StaleSince`, the time since which it has been stale in consecutive
 snapshots, and the warning of a partial snapshot names each stale type with that date and its age in days.
 
@@ -164,11 +170,40 @@ snapshots, and the warning of a partial snapshot names each stale type with that
 | `SnapshotScheduledCronCompleteRetry1` | First collection retry for jobs still running at the first attempt. Default: `30 7 * * *` (07:30 UTC daily).           |
 | `SnapshotScheduledCronCompleteRetry2` | Final collection retry for jobs still running at the earlier attempts. Default: `0 8 * * *` (08:00 UTC daily).         |
 
-UTCM enforces service limits on the number of extracted resources per tenant and keeps snapshots
-server-side only for a limited period, and only a limited number of snapshot jobs stays visible at
-once. The exact figures are set by the service and change independently of EntraOps, so check the
-current [Microsoft Graph UTCM API limits](https://learn.microsoft.com/en-us/graph/api/resources/unified-tenant-configuration-management-api-overview?view=graph-rest-1.0#api-limits)
-before rollout and keep large or high-cardinality resource sets on an appropriate cadence.
+### Snapshot quota
+
+UTCM extracts at most **20,000 resources per tenant and month**, cumulative across all snapshots; it keeps a
+snapshot for seven days and shows at most 12 snapshot jobs (EntraOps deletes a job once it has collected it). The
+figures are set by the service and change independently of EntraOps: check the current
+[Microsoft Graph UTCM API limits](https://learn.microsoft.com/en-us/graph/api/resources/unified-tenant-configuration-management-api-overview?view=graph-rest-1.0#api-limits)
+before rollout.
+
+Every snapshot counts with all the resources it extracts, so the monthly use is the resources of one snapshot times
+the snapshots of a month. At the default schedule (`SnapshotScheduledCron` `0 6 * * *`, 31 snapshots a month) a
+snapshot can extract about 650 resources; snapshots outside the schedule, for example of `Invoke-EntraOpsAssessment`
+without a recent snapshot, come on top.
+
+| Resources of one snapshot | Daily (31 a month) | Weekly (about 4.4 a month) |
+| ------------------------- | ------------------ | -------------------------- |
+| 480 (a lab tenant with the default resource types) | 14,880 (74 %) | 2,112 (11 %) |
+| 650                       | 20,150 (101 %)     | 2,860 (14 %)               |
+| 2,000                     | 62,000 (310 %)     | 8,800 (44 %)               |
+| 5,000                     | 155,000 (775 %)    | 22,000 (110 %)             |
+
+The default resource types leave out the directory objects (user, group, servicePrincipal, application), the access
+packages, catalogs and catalog resources, and `microsoft.entra.roleEligibilityScheduleRequest` (one resource per
+eligible role assignment; the Privileged EAM data has these assignments and the Privilege History their changes).
+The default types that grow with the tenant are the access package assignment policies, administrative units, role
+definitions and settings, Conditional Access policies, named locations, cross-tenant partners and the Intune
+policies.
+
+After each snapshot, `Save-EntraOpsTenantGovernanceSnapshotJson` estimates the monthly use from the resources it
+extracted and `SnapshotScheduledCron` (a schedule it cannot read counts as daily) and saves it as `QuotaEstimate` in
+the snapshot manifest. From 80 % of the quota on it warns, and the findings of the rules that read the snapshot name
+the data gap `TenantGovernanceQuotaRisk`. When the quota is used up, Microsoft Graph creates no snapshot until the
+next month, and the reports and findings use the last one. Remove resource types with many resources from
+`ResourcesToInclude`, or take snapshots less often, for example weekly (`0 6 * * 1`); the maximum age of a snapshot
+follows a weekly or monthly schedule (see `ConfigurationAnalyzer.MaxTenantGovernanceSnapshotAgeHours`).
 
 ### Permissions and prerequisites
 
@@ -292,12 +327,24 @@ Save-EntraOpsTenantGovernanceSnapshotJson -Operation Collect
 `RunAndWait` and `Start` refuse to create another job while a pending job exists. Run `Collect` to
 finish that job before starting a new snapshot.
 
+To collect a job that another run started, for example a pipeline or another computer, pass its Id
+(`Get-EntraOpsTenantGovernanceSnapshotReport` lists the recent jobs of the tenant):
+
+```powershell
+Save-EntraOpsTenantGovernanceSnapshotJson -SnapshotJobId <snapshot job id>
+```
+
+A job that is not complete yet becomes the pending job, so a later `Collect` finishes it. The Id is refused
+while another job is pending and for a job older than the saved snapshot; the job of the saved snapshot is
+a no-op. `Invoke-EntraOpsAssessment -TenantGovernanceSnapshotJobId` does the same within an assessment.
+
 A job that Microsoft Graph doesn't complete within `PendingJobMaxAgeInHours` (default 24 hours, counted
 from its creation) is released, so it can't keep the snapshot stale: EntraOps deletes the job in
 Microsoft Graph (best effort), records it in `.LastAttemptManifest.json` with the diagnostic
 `SnapshotJobTimedOut` and removes the pending state. `Collect` then fails, so the stuck job is visible
 in the workflow run; `Start` and `RunAndWait` start a new job instead. The published snapshot is
-unchanged. A pending job of another tenant is never released. Set `PendingJobMaxAgeInHours` to `0` to
+unchanged. A pending job of another tenant, and a job collected with `-SnapshotJobId`, is never
+released by its age. Set `PendingJobMaxAgeInHours` to `0` to
 keep a pending job until it completes or fails.
 
 #### Repair an existing setup

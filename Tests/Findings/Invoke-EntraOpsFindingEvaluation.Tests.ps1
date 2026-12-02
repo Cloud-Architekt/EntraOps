@@ -50,13 +50,13 @@ Describe 'Invoke-EntraOpsFindingEvaluation' {
         $Results = @(Invoke-EntraOpsFindingEvaluation -Area TierBreach -ImportPath "$script:Root/PrivilegedEAM")
 
         # Sorted by rule ID: the Tier 0 breach (Critical) comes first in the Tier boundaries category.
-        $Results.RuleId | Should -Be @('EO.1001', 'EO.1003')
+        $Results.RuleId | Should -Be @('EO.1001', 'EO.1002')
         $Breach = $Results | Where-Object Key -eq 'breach'
         $Breach.Status | Should -Be 'Failed'
         # One instance per role assignment (cp-user, mp-user, sp, ua-user); groups are not evaluated.
         $Breach.EvaluatedCount | Should -Be 4
         $Breach.FailedCount | Should -Be 1
-        $Breach.MaesterTestId | Should -Be 'MP.EOPS.1003'
+        $Breach.MaesterTestId | Should -Be 'MP.EOPS.1002'
         $Breach.Category | Should -Be 'TierBoundaries'
         @($Breach.Results.Instance.ObjectId) | Should -Be @('ua-user')
         $Breach.Results[0].Message | Should -Be "User Access object 'UA User' reaches the Management Plane service 'Users' through the role 'User Administrator' (EntraID) at 'Tenant'."
@@ -74,6 +74,25 @@ Describe 'Invoke-EntraOpsFindingEvaluation' {
         $Tier0.Results[0].Evidence.Service | Should -Be 'Roles'
         $Tier0.Results[0].Evidence.ServiceTierLevel | Should -Be 0
         $Tier0.Results[0].Message | Should -Be "Management Plane object 'MP Admin' reaches the Control Plane service 'Roles' through the role 'Privileged Role Administrator' (EntraID) at 'Tenant'."
+    }
+
+    It 'keeps unclassified objects as Tier 0 breaches, marks them in the evidence and notes how many there are' {
+        @(
+            [ordered]@{ ObjectId = 'mp-user'; ObjectType = 'user'; ObjectDisplayName = 'MP Admin'; ObjectAdminTierLevel = '1'
+                RoleAssignments = @(New-TestRoleAssignment -Name 'Privileged Role Administrator' -InstanceId 'i2' -Classification @(@{ Service = 'Roles'; AdminTierLevel = '0' }))
+            }
+            [ordered]@{ ObjectId = 'sp'; ObjectType = 'serviceprincipal'; ObjectDisplayName = 'App'; ObjectAdminTierLevel = 'Unclassified'
+                RoleAssignments = @(New-TestRoleAssignment -Name 'Application Administrator' -InstanceId 'i3' -Classification @(@{ Service = 'Apps'; AdminTierLevel = '0' }))
+            }
+        ) | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath "$script:Root/PrivilegedEAM/EntraID/EntraID.json"
+
+        $Tier0 = @(Invoke-EntraOpsFindingEvaluation -Area TierBreach -ImportPath "$script:Root/PrivilegedEAM") | Where-Object Key -eq 'tier0Breach'
+        $Tier0.FailedCount | Should -Be 2
+        $Tier0.UnclassifiedCount | Should -Be 0
+        ($Tier0.Results | Where-Object { $_.Instance.ObjectId -eq 'sp' }).Evidence.ObjectUnclassified | Should -BeTrue
+        ($Tier0.Results | Where-Object { $_.Instance.ObjectId -eq 'mp-user' }).Evidence.ObjectUnclassified | Should -BeFalse
+        $Tier0.ReasonCode | Should -Be 'Note'
+        $Tier0.Reason | Should -BeLike '1 of 2 results are objects without a classification, counted as User Access*Classify these objects first (EO.2001)*'
     }
 
     It 'reports an assignment once with all services it reaches' {
@@ -127,7 +146,7 @@ Describe 'Invoke-EntraOpsFindingEvaluation' {
     }
 
     It 'excludes rules by ID or by area and key' {
-        $Results = @(Invoke-EntraOpsFindingEvaluation -Area TierBreach -ImportPath "$script:Root/PrivilegedEAM" -ExcludeRule 'EO.1003', 'TierBreach.tier0Breach')
+        $Results = @(Invoke-EntraOpsFindingEvaluation -Area TierBreach -ImportPath "$script:Root/PrivilegedEAM" -ExcludeRule 'EO.1002', 'TierBreach.tier0Breach')
 
         $Results.Status | Should -Be @('Excluded', 'Excluded')
         $Results.FailedCount | Should -Be @(0, 0)
@@ -192,6 +211,16 @@ Describe 'Invoke-EntraOpsFindingEvaluation' {
         $Saved.Rules[0].Reason | Should -Be $Results[0].Reason
     }
 
+    It 'counts failed rules that ask for a review as to investigate in the summary, and saves them as Failed with Investigate' {
+        $Results = @(Invoke-EntraOpsFindingEvaluation -Area TierBreach -ImportPath "$script:Root/PrivilegedEAM")
+        ($Results | Where-Object RuleId -eq 'EO.1001').Investigate = $true
+        $Output = $Results | Save-EntraOpsFindingJson -ExportFolder "$script:Root/FindingsInvestigate" -TenantId 't' -TenantName 't' 6>&1
+        "$Output" | Should -Match 'Finding results: 2 rule\(s\), 1 failed, 1 to investigate, 0 skipped'
+        $Saved = Get-Content -LiteralPath "$script:Root/FindingsInvestigate/findings.json" -Raw | ConvertFrom-Json
+        ($Saved.Rules | Where-Object RuleId -eq 'EO.1001').Status | Should -Be 'Failed'
+        ($Saved.Rules | Where-Object RuleId -eq 'EO.1001').Investigate | Should -BeTrue
+    }
+
     It 'returns a rule whose evaluator fails with status Error and evaluates the other rules' {
         $Results = & (Get-Module EntraOps) {
             # Inventory without the checks of the objects: the evaluator fails on the first object.
@@ -205,11 +234,11 @@ Describe 'Invoke-EntraOpsFindingEvaluation' {
     It 'returns deprecated rules as Excluded without evaluating them' {
         $Results = & (Get-Module EntraOps) {
             $Context = New-EntraOpsTierBreachFindingContext -ImportPath $args[0]
-            Mock Get-EntraOpsFindingRule -ModuleName EntraOps { $Rule = (& (Get-Command Get-EntraOpsFindingRule -CommandType Function) @PesterBoundParameters); foreach ($Item in $Rule) { if ($Item.Id -eq 'EO.1003') { $Item.Lifecycle = 'Deprecated' }; $Item } }
+            Mock Get-EntraOpsFindingRule -ModuleName EntraOps { $Rule = (& (Get-Command Get-EntraOpsFindingRule -CommandType Function) @PesterBoundParameters); foreach ($Item in $Rule) { if ($Item.Id -eq 'EO.1002') { $Item.Lifecycle = 'Deprecated' }; $Item } }
             @(Invoke-EntraOpsFindingRuleSet -Context $Context)
         } "$script:Root/PrivilegedEAM"
-        ($Results | Where-Object RuleId -eq 'EO.1003').Status | Should -Be 'Excluded'
-        ($Results | Where-Object RuleId -eq 'EO.1003').Reason | Should -Match '^Deprecated rule'
+        ($Results | Where-Object RuleId -eq 'EO.1002').Status | Should -Be 'Excluded'
+        ($Results | Where-Object RuleId -eq 'EO.1002').Reason | Should -Match '^Deprecated rule'
         ($Results | Where-Object RuleId -eq 'EO.1001').Status | Should -Be 'Failed'
     }
 
@@ -221,8 +250,14 @@ Describe 'Invoke-EntraOpsFindingEvaluation' {
 
         $Table = $Results | Out-String -Width 200
         $Table | Should -Match 'RuleId\s+Severity\s+Status\s+Failed/Evaluated\s+Title'
-        $Table | Should -Match 'EO\.1003\s+High\s+Failed\s+1/4\s+Role assignment'
+        $Table | Should -Match 'EO\.1002\s+High\s+Failed\s+1/4\s+Role assignment'
         ($Results[0].Results | Out-String -Width 200) | Should -Match 'RuleId\s+Severity\s+DisplayName\s+Message'
+        # A failed rule that asks for a review shows Investigate; its status stays Failed.
+        $Investigate = $Results[0].PSObject.Copy()
+        $Investigate.PSObject.TypeNames.Insert(0, 'EntraOps.FindingRuleResult')
+        $Investigate | Add-Member -NotePropertyName Investigate -NotePropertyValue $true -Force
+        $Investigate.Status | Should -Be 'Failed'
+        ($Investigate | Out-String -Width 200) | Should -Match 'EO\.1001\s+Critical\s+Investigate\s+1/4'
         (Get-EntraOpsFindingRule -Area TierBreach | Out-String -Width 200) | Should -Match 'Id\s+Area\s+Severity\s+Title'
     }
 
@@ -254,9 +289,9 @@ Describe 'Invoke-EntraOpsFindingEvaluation' {
             # All Tier 0 breaches of the object: accepted until next week.
             [ordered]@{ RuleId = 'eo.1001'; ObjectId = 'MP-USER'; State = 'RiskAccepted'; Justification = 'Migration to a Tier 0 account'; AcceptedBy = 'admin@contoso.com'; AcceptedOn = (& $Day -1); ExpiresOn = (& $Day 7); Reference = 'CHG-1' }
             # Expired yesterday: the path is reported again.
-            [ordered]@{ RuleId = 'EO.1003'; InstanceId = $PathId; ObjectId = 'ua-user'; State = 'Dismissed'; Justification = 'False positive'; ExpiresOn = (& $Day -1) }
+            [ordered]@{ RuleId = 'EO.1002'; InstanceId = $PathId; ObjectId = 'ua-user'; State = 'Dismissed'; Justification = 'False positive'; ExpiresOn = (& $Day -1) }
             # The finding is gone.
-            [ordered]@{ RuleId = 'EO.1003'; ObjectId = 'removed-user'; State = 'Dismissed'; Justification = 'Old' }
+            [ordered]@{ RuleId = 'EO.1002'; ObjectId = 'removed-user'; State = 'Dismissed'; Justification = 'Old' }
             # Longer than ExceptionMaxDays: shortened.
             [ordered]@{ RuleId = 'EO.1001'; InstanceId = 'other-path'; State = 'RiskAccepted'; Justification = 'Long'; AcceptedOn = (& $Day 0); ExpiresOn = (& $Day 100) }
             # Invalid entries.
@@ -369,7 +404,7 @@ Describe 'Invoke-EntraOpsFindingEvaluation' {
         $Saved.TenantName | Should -Be 'contoso.onmicrosoft.com'
         $Saved.Generator.Name | Should -Be 'EntraOps'
         ([datetime]$Saved.GeneratedAt).ToUniversalTime() | Should -BeGreaterThan (Get-Date).ToUniversalTime().AddMinutes(-5)
-        $Saved.Rules.RuleId | Should -Be @('EO.1001', 'EO.1003')
+        $Saved.Rules.RuleId | Should -Be @('EO.1001', 'EO.1002')
         $Saved.Rules[0].Category | Should -Be 'TierBoundaries'
         $Saved.Rules[0].CategoryTitle | Should -Be 'Tier boundaries'
         $Saved.Rules[0].CategoryNumber | Should -Be 1
@@ -393,13 +428,13 @@ Describe 'Finding rule details' {
         $Results = & (Get-Module EntraOps) {
             $Path = { param($Service, $Tier) [ordered]@{ pathId = "p-$Service"; objectId = 'u1'; objectName = 'User'; objectType = 'user'; objectTier = 2; objectTierName = 'UserAccess'; system = 'EntraID'; role = 'Role'; roleType = 'BuiltInRole'; delegatedPermission = $false; microsoftFirstParty = $false; service = $Service; serviceTier = $Tier; assignmentInstanceId = 'ra1'; scopeName = 'Tenant' } }
             $Context = [pscustomobject]@{ Area = 'TierBreach'; Paths = @((& $Path 'Roles' 0), (& $Path 'Groups' 1)) }
-            $Rule = Get-EntraOpsFindingRule -Id EO.1003
+            $Rule = Get-EntraOpsFindingRule -Id EO.1002
             foreach ($Excluded in @(@(), @('EO.1001'))) {
                 $Rule | Add-Member -NotePropertyName ExcludedRules -NotePropertyValue $Excluded -Force
                 , @(Invoke-EntraOpsTierBreachFindingRule -Context $Context -Rule $Rule | Where-Object Failed)
             }
         }
-        # With EO.1001, the assignment is reported there; without it, EO.1003 reports its Management Plane service.
+        # With EO.1001, the assignment is reported there; without it, EO.1002 reports its Management Plane service.
         $Results[0].Count | Should -Be 0
         $Results[1].Count | Should -Be 1
         $Results[1][0].Message | Should -Be "User Access object 'User' reaches the Management Plane service 'Groups' through the role 'Role' (EntraID) at 'Tenant'."

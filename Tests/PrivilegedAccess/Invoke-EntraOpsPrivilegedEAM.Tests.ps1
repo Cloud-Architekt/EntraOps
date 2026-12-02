@@ -396,6 +396,19 @@ Describe 'Invoke-EntraOpsPrivilegedEAM session working folder' {
         Should -Invoke Write-Host -ModuleName EntraOps -Times 1 -Exactly -ParameterFilter { "$Object" -eq "  [Teardown] $Text" }
     }
 
+    It 'leaves out the teardown lines when Invoke-EntraOpsAssessment keeps the files and the connection' {
+        InModuleScope EntraOps {
+            $null = New-EntraOpsAssessmentTracker -Title 'EntraOps assessment' -Phases @(@{ Key = 'Rbac'; Name = 'Analyzing RBAC'; Steps = @(@{ Key = 'RbacAnalyze'; Name = 'Analyze' }) })
+        }
+        try {
+            Invoke-EntraOpsPrivilegedEAM -RbacSystems EntraID -KeepClassificationFiles -KeepConnection
+        } finally {
+            InModuleScope EntraOps { $script:EntraOpsAssessmentTracker = $null }
+        }
+
+        Should -Invoke Write-Host -ModuleName EntraOps -Times 0 -Exactly -ParameterFilter { "$Object" -match '\[Teardown\]|-KeepClassificationFiles\)|-KeepConnection\)' }
+    }
+
     It 'refreshes the selected existing classifications once when all prior EAM exports exist' {
         $TenantFolder = Join-Path $script:Workspace 'Classification/contoso.onmicrosoft.com'
         New-Item -ItemType Directory -Path $TenantFolder -Force | Out-Null

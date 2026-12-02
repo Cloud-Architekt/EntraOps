@@ -196,7 +196,7 @@ function New-EntraOpsAccessPackageFlowData {
     $OwnsReportingRunCache = Start-EntraOpsReportingRunCache
     foreach ($PolicyId in $PolicyIds) {
         try {
-            # $null for a deleted policy, which is reported once per run by Complete-EntraOpsReportingRunCache
+            # $null for a deleted or Forbidden policy, reported once per run by Complete-EntraOpsReportingRunCache
             $Policy = Get-EntraOpsAccessPackageAssignmentPolicyForReport -PolicyId $PolicyId
             if ($null -eq $Policy) { continue }
             $Requestors = @($Policy.requestorSettings.allowedRequestors)

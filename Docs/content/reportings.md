@@ -99,10 +99,10 @@ export and of the Tenant Governance snapshots. `-HistorySource` of `New-EntraOps
 `New-EntraOpsPrivilegedEamPrivilegeHistoryData` and `New-EntraOpsTenantGovernanceConfigurationAnalyzerData`
 selects the source:
 
-| Value            | Behavior                                                                                                                                                                                       |
-| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Value            | Behavior                                                                                                                                                                                  |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Auto` (default) | The git history when the working folder is a git repository with git installed and the data has commits, otherwise the current folder (with a notice, not a warning).                     |
-| `Git`            | The git history; stops with an error without git or repository.                                                                                                                                |
+| `Git`            | The git history; stops with an error without git or repository.                                                                                                                           |
 | `Folder`         | Only the current files: one snapshot from the export (dated by its newest file) and from the snapshot folder (dated by `CapturedDateTime` of its manifest), also inside a git repository. |
 
 With git, an export or snapshot that differs from the newest commit (or was never committed) is added as the
@@ -190,16 +190,16 @@ its risk, and *Finding exceptions* exports the file to commit.
 
 Each affected object links to the report that shows it, opened at that object:
 
-| Affected object | Deep links |
-| --- | --- |
-| PIM role setting | PIM Request Flow (`#flow=` with the role and path), Configuration Analyzer (`#object=`) |
-| Access package assignment policy | Access Package Flow (`#flow=<policy ID>`), Configuration Analyzer (`#object=`) |
-| Conditional Access policy | Conditional Access Analysis (`#flow=<policy ID>`), Configuration Analyzer (`#object=`) |
-| Administrative unit | Configuration Analyzer (`#object=`) |
-| Tier breach path | Tier Breach Analyzer (`#sel=`), EAM Dashboard (`#assignment=`, `#asset=`), Access Path Map (`#node=`) |
-| Role assignment | EAM Dashboard (`#assignment=`, `#asset=`), Access Path Map (`#node=`) |
-| Privileged object | EAM Dashboard (`#asset=`), Access Path Map (`#node=`) |
-| Custom role | EAM Dashboard (`#assignment=` of its Control Plane assignments) |
+| Affected object                  | Deep links                                                                                            |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| PIM role setting                 | PIM Request Flow (`#flow=` with the role and path), Configuration Analyzer (`#object=`)               |
+| Access package assignment policy | Access Package Flow (`#flow=<policy ID>`), Configuration Analyzer (`#object=`)                        |
+| Conditional Access policy        | Conditional Access Analysis (`#flow=<policy ID>`), Configuration Analyzer (`#object=`)                |
+| Administrative unit              | Configuration Analyzer (`#object=`)                                                                   |
+| Tier breach path                 | Tier Breach Analyzer (`#sel=`), EAM Dashboard (`#assignment=`, `#asset=`), Access Path Map (`#node=`) |
+| Role assignment                  | EAM Dashboard (`#assignment=`, `#asset=`), Access Path Map (`#node=`)                                 |
+| Privileged object                | EAM Dashboard (`#asset=`), Access Path Map (`#node=`)                                                 |
+| Custom role                      | EAM Dashboard (`#assignment=` of its Control Plane assignments)                                       |
 
 **Overview** shows metrics and the inventory with the object details that the assignment-centric
 views don't show:
@@ -476,32 +476,34 @@ are available outside the reports, for example as Maester tests.
 - The rules are grouped in categories; the first digit of the rule ID is the category. IDs never
   change once released: a new rule gets the next number of its category.
 
-  | ID | Category | Checks |
-  | --- | --- | --- |
-  | `EO.1xxx` | Tier boundaries | Lower tiers that control objects, services or access of a more privileged tier |
-  | `EO.2xxx` | Classification | Objects, role assignments and approvers without a tier; custom roles to review |
-  | `EO.3xxx` | Just-in-time access | Standing access and the PIM settings of eligible assignments and activations |
-  | `EO.4xxx` | Account protection | Restricted management, cloud-only and member accounts, PAW, Conditional Access |
-  | `EO.5xxx` | Workload and agent identities | Service principals, applications and agents with privileged access |
-  | `EO.6xxx` | Access governance | Access packages: approval, requestor scope, expiration, access reviews and access drift |
-  | `EO.7xxx` | Ownership and delegation | Owners of privileged objects, role assignment delegation, nested groups, administrative units |
-  | `EO.8xxx` | Drift | Changes of privileged access between Privileged EAM snapshots |
+  | ID        | Category                      | Checks                                                                                        |
+  | --------- | ----------------------------- | --------------------------------------------------------------------------------------------- |
+  | `EO.1xxx` | Tier boundaries               | Lower tiers that control objects, services or access of a more privileged tier                |
+  | `EO.2xxx` | Classification                | Objects, role assignments and approvers without a tier; custom roles to review                |
+  | `EO.3xxx` | Just-in-time access           | Standing access and the PIM settings of eligible assignments and activations                  |
+  | `EO.4xxx` | Account protection            | Restricted management, cloud-only and member accounts, PAW, Conditional Access                |
+  | `EO.5xxx` | Workload and agent identities | Service principals, applications and agents with privileged access                            |
+  | `EO.6xxx` | Access governance             | Access packages: approval, requestor scope, expiration, access reviews and access drift       |
+  | `EO.7xxx` | Ownership and delegation      | Owners of privileged objects, role assignment delegation, nested groups, administrative units |
+  | `EO.8xxx` | Drift                         | Changes of privileged access between Privileged EAM snapshots                                 |
 
 - `Invoke-EntraOpsFindingEvaluation` evaluates the rules and returns one result per rule (`Failed`,
   `Passed`, `Skipped`, `Excluded` or `Error`, with the reason for the last three) with the affected
   objects. `ReasonCode` classifies the reason (`NotApplicable`: nothing in scope, `MissingData`,
   `Unclassified`, `Excluded`, `Deprecated`, `Error`, or `Note` for a hint on a `Failed` or `Passed` rule,
-  for example that all results exclude the same group). `Error` means the evaluation of the rule failed; deprecated rules are `Excluded`. Privileged
+  for example that all results exclude the same group). `Notes` lists these hints one by one (for example one
+  per approval policy whose approvers could not be resolved), and `Reason` joins them; the Findings view counts
+  them in the list of checks and shows them in the panel of the check, and the Maester Pack lists them. `Error` means the evaluation of the rule failed; deprecated rules are `Excluded`. Privileged
   Assets, Privileged EAM and Tier Breach rules read the Privileged EAM export. The PIM Request Flow,
   Access Package Flow, Tenant Governance and Privilege History rules read the generated report data, so
   run `New-EntraOpsReportingData` first; without it, they are skipped with the reason.
-- `EO.1001` and `EO.1003` report one result per role assignment of an object, with the services it
+- `EO.1001` and `EO.1002` report one result per role assignment of an object, with the services it
   reaches (`Services` in the evidence); an assignment that reaches a Control Plane service is reported
   by `EO.1001` only. Delegated permissions are reported by `EO.5005` (the application acts within the
   rights of the signed-in user), and service principals of Microsoft first-party applications aren't
   reported. The Tier Breach Analyzer still flags every path that crosses a tier, including these.
 - Delegated permissions are role assignments of their own tier, not access of the object: the
-  application acts within the rights of the signed-in user. The checks of an object (`EO.1002`,
+  application acts within the rights of the signed-in user. The checks of an object (`EO.1003`,
   `EO.1004`, `EO.1005`, `EO.1007`, `EO.5001`, `EO.5002`, `EO.5004`, `EO.7001`) compare the tier of its
   other role assignments (`assignmentSummary.highestAccessTierName` of the Privileged Assets data), and
   `EO.8001`/`EO.8002` leave delegated permissions out. They are reported as role assignments: `EO.5005`
@@ -510,13 +512,13 @@ are available outside the reports, for example as Maester tests.
   previous snapshot).
 - Drift (`EO.8xxx`) compares the two newest snapshots of the Privilege History, and lists only what is
   new: `EO.8001` new Control Plane role assignments, `EO.8002` new tier breaches (counted like `EO.1001`
-  and `EO.1003`: no delegated permissions, no Microsoft first-party applications, no PIM activations,
+  and `EO.1002`: no delegated permissions, no Microsoft first-party applications, no PIM activations,
   unclassified objects apart; it fails on any new breach, also when the number of breaches stays the same) and `EO.8003` new
   delegated Control or Management Plane permissions (consents to review). The tier breach chart of the
   Privilege History still counts every assignment above the object tier. Privilege History data of
   versions before this one has no role types: regenerate it (`New-EntraOpsReportingData`), otherwise
   `EO.8003` is skipped.
-- `EO.1003` (an object below Management Plane reaches a Management Plane service) doesn't report
+- `EO.1002` (an object below Management Plane reaches a Management Plane service) doesn't report
   unclassified objects: their tier is unknown, so the check can't tell a tier breach from a missing
   classification. It counts them apart (`UnclassifiedCount`, `UnclassifiedResults`), and is `Skipped`
   when only unclassified objects are affected, with the reason to classify them (`EO.2001`). The
@@ -526,14 +528,14 @@ are available outside the reports, for example as Maester tests.
   Configuration Wizard) configures the evaluation. The reports, `findings.json` and the Maester Pack use
   the same settings:
 
-  | Setting | Default | Description |
-  | --- | --- | --- |
-  | `ExcludedRules` | none | Rules to exclude, by ID (`EO.4008`) or `<Area>.<Key>` (`PrivilegedAssets.pawMissing`). They are returned as `Excluded`. |
-  | `ControlPlaneActivationMaxHours` | `4` | `EO.3013`: maximum activation duration of Control Plane roles. |
-  | `EligibleAssignmentMaxDays` | `365` | `EO.3012`: maximum expiration of eligible assignments of Control and Management Plane roles. |
-  | `EmergencyAccessAccounts` | none | `EO.4003`: object IDs, user principal names or group display names that Conditional Access policies may exclude. `EO.3001`, `EO.4008`, `EO.4009`: the accounts (object ID or user principal name, not display names or groups) that keep permanent Control Plane role assignments, have no associated PAW, or have no linked personal work account without a finding. When empty, nothing counts as emergency access: excluded Control Plane users are reported, and `EO.4003` names the users excluded from every enabled policy (with at least two enabled policies) in a note as candidates for the setting. When the failed policies mostly exclude the same identity, the result of `EO.4003` names it in a note. |
-  | `ExceptionsFilePath` | `./Classification/FindingExceptions.json` | The [Finding Exceptions File](#finding-exceptions), relative to the EntraOps folder. |
-  | `ExceptionMaxDays` | `180` | Longest time a risk can be accepted, in days; `0` for no limit. |
+  | Setting                          | Default                                   | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+  | -------------------------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `ExcludedRules`                  | none                                      | Rules to exclude, by ID (`EO.4008`) or `<Area>.<Key>` (`PrivilegedAssets.pawMissing`). They are returned as `Excluded`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+  | `ControlPlaneActivationMaxHours` | `4`                                       | `EO.3013`: maximum activation duration of Control Plane roles.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+  | `EligibleAssignmentMaxDays`      | `365`                                     | `EO.3012`: maximum expiration of eligible assignments of Control and Management Plane roles.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+  | `EmergencyAccessAccounts`        | none                                      | `EO.4003`: object IDs, user principal names or group display names that Conditional Access policies may exclude. `EO.3001`, `EO.4008`, `EO.4009`: the accounts (object ID or user principal name, not display names or groups) that keep permanent Control Plane role assignments, have no associated PAW, or have no linked personal work account without a finding. When empty, nothing counts as emergency access: excluded Control Plane users are reported, and `EO.4003` names the users excluded from every enabled policy (with at least two enabled policies) in a note as candidates for the setting. When the failed policies mostly exclude the same identity, the result of `EO.4003` names it in a note. |
+  | `ExceptionsFilePath`             | `./Classification/FindingExceptions.json` | The [Finding Exceptions File](#finding-exceptions), relative to the EntraOps folder.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+  | `ExceptionMaxDays`               | `180`                                     | Longest time a risk can be accepted, in days; `0` for no limit.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 
   `ConfigurationAnalyzer.PimRequestFlowExcludedRiskFlags` and `AccessPackageFlowExcludedRiskFlags` are
   deprecated aliases of `ExcludedRules`.
@@ -547,8 +549,8 @@ are available outside the reports, for example as Maester tests.
   evidence. `ManagingTenantId` must be a tenant ID (GUID); the tenant name is
   only shown. Without it, no tenant is accepted.
 - Service principals of Microsoft first-party applications are operated by Microsoft, so `EO.1001`,
-  `EO.1003`, `EO.1006`, `EO.2001`, `EO.3003`, `EO.4010`, `EO.5001`, `EO.5004`, `EO.5005`, `EO.7001`,
-  `EO.7003` and `EO.8002` don't report them. `EO.1002` and `EO.1004` do: the classification and the owners
+  `EO.1002`, `EO.1006`, `EO.2001`, `EO.3003`, `EO.4010`, `EO.5001`, `EO.5004`, `EO.5005`, `EO.7001`,
+  `EO.7003` and `EO.8002` don't report them. `EO.1003` and `EO.1004` do: the classification and the owners
   of these service principals are still managed by the tenant. The Privileged EAM export names the tenant of the application of a
   service principal (`OriginTenantId`, its `appOwnerOrganizationId`, EntraOps 1.2.0 or later); an application of a
   Microsoft tenant is first-party, and so are Microsoft Graph Command Line Tools and Graph Explorer.
@@ -564,7 +566,17 @@ are available outside the reports, for example as Maester tests.
   `EO.1010`; the note of the rule counts them.
 - `EO.4003` evaluates the members of excluded groups, which `New-EntraOpsReportingData` resolves when
   it generates the Configuration Analyzer data. Excluded groups without member data are named in the
-  reason of the result instead of passing.
+  reason of the result instead of passing. Three or more policies whose only reported exclusion is the
+  same user or group (typically the emergency access accounts) are one result for that user or group,
+  with the policies in its evidence.
+- `EO.3004` (permanent eligible assignments allowed) and `EO.3007` (activation without approval) ask for
+  a review of their results instead of failing (severity Info). `EO.3007` evaluates Control Plane roles
+  only: approval is not expected for every privileged role.
+- `EO.3006` and `EO.3009` count an authentication context that a role requires on activation only when
+  an enabled Conditional Access policy of the Tenant Governance snapshot targets it; report-only
+  policies don't count. Whether that policy applies to every holder of the role isn't evaluated.
+  Without Conditional Access policies in the snapshot the configured context counts, and the reason of
+  the rule says so.
 - `Save-EntraOpsFindingJson` writes the results to `Reports/Findings/data/findings.json` (and
   `findings.js`, from which Privileged Assets shows the findings of its objects).
   `New-EntraOpsReportingData` saves them after the report data (`-SkipFindings` turns it off), so the
@@ -577,8 +589,19 @@ are available outside the reports, for example as Maester tests.
   missing, so a group synchronized from another tenant looks local), `RemoteGroupMembersMissing` (groups of other
   tenants with Control or Management Plane access whose members were not collected: without `ManagingTenantId`, the
   members of remote groups aren't read, and for groups of other tenants than the managing tenant they can't be read)
-  and `ObjectClassificationFileMissing` (`ObjectClassificationFile` is enabled, but the file doesn't exist). `EO.4010`
-  and `EO.4011` also name the first two in their note. The Privileged EAM collection warns about remote groups whose
+  `ObjectClassificationFileMissing` (`ObjectClassificationFile` is enabled, but the file doesn't exist),
+  `ObjectTierCoverageLow` (at least half of the users and service principals of the tenant with Control or
+  Management Plane access have no classification, so the tier rules mostly ask for a classification; both
+  classification gaps link to the Object Classification view and to [Classification sources](../core/index.html#classification-sources),
+  also in the Maester tests),
+  `PawAssociationNotPopulated` and `WorkAccountNotPopulated` (no user of the tenant has an associated PAW or work
+  account, so EO.4007/EO.4008 or EO.4009 report every privileged user), and the gaps of the Tenant Governance
+  snapshot that the rules read: `TenantGovernanceSnapshotOutdated` (older than its maximum age),
+  `TenantGovernanceQuotaRisk` (the snapshots of the schedule extract 80 % or more of the 20,000 resources Microsoft
+  Graph extracts per tenant and month, see [Snapshot quota](../tenant-governance/index.html#snapshot-quota)),
+  `TenantGovernanceResourceTypeStale` (a type that could not be captured and comes from an earlier snapshot) and
+  `TenantGovernanceResourceTypeIncomplete` (a type exported with errors, for example a Conditional Access policy
+  whose excluded group no longer exists). `EO.4010` and `EO.4011` also name the first two in their note. The Privileged EAM collection warns about remote groups whose
   members it didn't read and marks them in the export (`CrossTenantMembersExpanded`).
 - `New-EntraOpsReportFindingData` writes the PIM Request Flow and Access Package Flow risk flags and
   tiers of every snapshot for the reports. `New-EntraOpsReportingData` runs it as its last step; the
@@ -592,6 +615,12 @@ Invoke-EntraOpsFindingEvaluation | Format-Table RuleId, CheckTitle, Status, Fail
 Invoke-EntraOpsFindingEvaluation -Category JustInTimeAccess | Where-Object Status -eq 'Failed'
 Invoke-EntraOpsFindingEvaluation | Save-EntraOpsFindingJson
 ```
+
+Some rules ask for a review of what they find rather than a fix (`Investigate` of `Get-EntraOpsFindingRule`, for
+example `EO.3004`, `EO.3007` and `EO.5004`). Their failed results keep the status `Failed` with `Investigate` set,
+so scripts that filter on `Failed` still see them; the table of `Invoke-EntraOpsFindingEvaluation`, the summary of
+`Save-EntraOpsFindingJson` and the Findings view show them as *Investigate* (*to investigate*), and the Maester Pack
+reports them as Investigate.
 
 The EntraOps Maester Pack (Maester 3.0 or later, code `EOPS`) reports one Maester test per rule from
 `findings.json`. It needs no connection or permission, and reads `Reports/Findings/data` of the EntraOps

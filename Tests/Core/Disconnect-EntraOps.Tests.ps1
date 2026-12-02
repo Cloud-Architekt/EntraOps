@@ -66,6 +66,7 @@ Describe 'Disconnect-EntraOps session cleanup' {
         $Session.MsGraphTokenCache['tenant-a'] = 'token-a'
         $Session.ArmTokenCache['tenant-a'] = 'token-a'
         $Session.NonPimGroupIds['group-a'] = $true
+        [void]$Session.WarningsOnce.TryAdd('GlobalExclusionMissing|tenant-a', 0)
         $Session.RetryStatistics.TotalRetries = 42
     }
 
@@ -92,6 +93,7 @@ Describe 'Disconnect-EntraOps session cleanup' {
         Disconnect-EntraOps *> $null
 
         $Session.NonPimGroupIds.Count | Should -Be 0
+        $Session.WarningsOnce.Count | Should -Be 0
         $Session.RetryStatistics.TotalRetries | Should -Be 0
         $Session.RetryStatistics.FailedRequestDetails.Count | Should -Be 0
     }

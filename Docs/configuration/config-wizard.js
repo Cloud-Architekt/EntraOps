@@ -137,7 +137,7 @@
     var TG_RESOURCES_DEFAULT = TG_RESOURCES_ALL.filter(function (r) {
         return ["microsoft.entra.application", "microsoft.entra.entitlementManagementAccessPackage",
             "microsoft.entra.entitlementManagementAccessPackageCatalog", "microsoft.entra.entitlementManagementAccessPackageCatalogResource",
-            "microsoft.entra.group", "microsoft.entra.servicePrincipal", "microsoft.entra.user"].indexOf(r) === -1;
+            "microsoft.entra.group", "microsoft.entra.roleEligibilityScheduleRequest", "microsoft.entra.servicePrincipal", "microsoft.entra.user"].indexOf(r) === -1;
     });
     var TG_RESOURCE_GROUPS = [
         { provider: "microsoft.entra", providerLabel: "Microsoft Entra", family: "Directory objects", resources: ["microsoft.entra.administrativeUnit", "microsoft.entra.application", "microsoft.entra.group", "microsoft.entra.servicePrincipal", "microsoft.entra.tenantDetails", "microsoft.entra.user"] },

@@ -46,6 +46,7 @@ function Get-EntraOpsCrossTenantExpansionWarning {
     )
 
     $PrivilegedTierNames = @('ControlPlane', 'ManagementPlane')
+    $GroupTenantIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
     $Groups = @(foreach ($GroupEntry in @($CrossTenantGroupEntries | Where-Object { $null -ne $_ })) {
             $GroupId = "$($GroupEntry.ObjectId)"
             if ($null -ne $MembersExpanded -and $MembersExpanded.Contains($GroupId) -and $MembersExpanded[$GroupId]) { continue }
@@ -54,11 +55,15 @@ function Get-EntraOpsCrossTenantExpansionWarning {
             if (@($GroupTiers | Where-Object { $_ -in $PrivilegedTierNames }).Count -eq 0) { continue }
             $Details = if ($null -ne $ObjectDetailsCache -and $ObjectDetailsCache.Contains($GroupId)) { $ObjectDetailsCache[$GroupId] } else { $null }
             $GroupName = if ($null -ne $Details -and "$($Details.ObjectDisplayName)".Trim()) { "$($Details.ObjectDisplayName)".Trim() } else { $GroupId }
+            [void]$GroupTenantIds.Add("$($GroupEntry.ObjectTenantId)")
             "'$GroupName' (tenant $($GroupEntry.ObjectTenantId))"
         })
     if ($Groups.Count -eq 0) { return }
 
-    $Hint = if ([string]::IsNullOrWhiteSpace($ManagingTenantId)) {
+    # ManagingTenantId names one tenant: with groups of several tenants, the others stay without members.
+    $Hint = if ([string]::IsNullOrWhiteSpace($ManagingTenantId) -and $GroupTenantIds.Count -gt 1) {
+        "The groups are in $($GroupTenantIds.Count) tenants, and ManagingTenantId in EntraOpsConfig.json names one governing tenant (Tenant Governance): set it to the tenant whose groups matter most and collect again to read the members of its groups. Review the members of the groups of the other tenants in their tenant."
+    } elseif ([string]::IsNullOrWhiteSpace($ManagingTenantId)) {
         'Set ManagingTenantId in EntraOpsConfig.json to the governing tenant (Tenant Governance) and collect again to read the members of its groups.'
     } else {
         "Members are read only in the managing tenant '$ManagingTenantId': review the members of groups of other tenants in their tenant, and see the warnings above for groups whose expansion failed."

@@ -211,19 +211,73 @@ function Invoke-EntraOpsPrivilegedEamFindingRule {
             # Role assignments of groups that are delegated access of Tenant Governance: granted by the managing tenant,
             # so the assignment of the group cannot be made eligible here (like permanentControlPlaneAssignment).
             $DelegatedGroupRoles = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+            # The role assignments of the groups themselves: a result names the assignment of its group (#assignment= of
+            # the EAM Dashboard) and the PIM assignment type of the group.
+            $GroupAssignments = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::OrdinalIgnoreCase)
             foreach ($Item in $Assignments) {
-                if ($Item.ObjectType -eq 'group' -and "$($Item.Assignment.RoleAssignmentType)" -eq 'Direct' -and "$($Item.Assignment.RoleAssignmentSubType)" -like '*Delegated Admin*') {
-                    $null = $DelegatedGroupRoles.Add("$($Item.System)|$($Item.ObjectId)|$($Item.Assignment.RoleDefinitionId)")
-                }
+                if ($Item.ObjectType -ne 'group' -or "$($Item.Assignment.RoleAssignmentType)" -ne 'Direct') { continue }
+                $GroupRoleKey = "$($Item.System)|$($Item.ObjectId)|$($Item.Assignment.RoleDefinitionId)|$($Item.Assignment.RoleAssignmentScopeId)"
+                if (-not $GroupAssignments.ContainsKey($GroupRoleKey)) { $GroupAssignments[$GroupRoleKey] = $Item }
+                if ("$($Item.Assignment.RoleAssignmentSubType)" -like '*Delegated Admin*') { $null = $DelegatedGroupRoles.Add("$($Item.System)|$($Item.ObjectId)|$($Item.Assignment.RoleDefinitionId)") }
             }
+            # One instance per Control Plane role assignment of a group (RBAC system, group, role and scope) with user
+            # members: the standing access of the members is removed at the group (an eligible role assignment of the
+            # group, or eligible memberships with PIM for Groups), so the group is the result and its permanent
+            # members are its evidence. The group of a transitive assignment is the group that holds the role (also
+            # for members of a nested group).
+            $GroupRoles = [ordered]@{}
             foreach ($Item in $Assignments) {
                 if ($Item.System -eq 'ResourceApps' -or $Item.ObjectType -ne 'user' -or "$($Item.Assignment.RoleAssignmentType)" -ne 'Transitive' -or $Item.Tier -ne 'ControlPlane') { continue }
-                if ($DelegatedGroupRoles.Contains("$($Item.System)|$("$($Item.Assignment.TransitiveByObjectId)".ToLowerInvariant())|$($Item.Assignment.RoleDefinitionId)")) { continue }
+                $GroupId = "$($Item.Assignment.TransitiveByObjectId)".ToLowerInvariant()
+                if ($DelegatedGroupRoles.Contains("$($Item.System)|$GroupId|$($Item.Assignment.RoleDefinitionId)")) { continue }
+                $GroupRoleKey = "$($Item.System)|$GroupId|$($Item.Assignment.RoleDefinitionId)|$($Item.Assignment.RoleAssignmentScopeId)"
+                if (-not $GroupRoles.Contains($GroupRoleKey)) { $GroupRoles[$GroupRoleKey] = [pscustomobject]@{ Item = $Item; GroupId = $GroupId; Standing = [System.Collections.Generic.List[object]]::new() } }
                 # Standing access needs both: a permanent membership and a standing role assignment of the group (a
                 # transitive assignment carries the PIM assignment type of the group's assignment). A permanent member
                 # of a group with an eligible role has to activate the role.
-                $Standing = "$($Item.Assignment.RoleAssignmentSubType)" -like '*Permanent*member*' -and (Test-Permanent $Item.Assignment)
-                New-AssignmentInstance $Item $Standing "User '$($Item.DisplayName)' holds the Control Plane role $(Get-Role $Item) through a permanent membership of '$($Item.Assignment.TransitiveByObjectDisplayName)', whose assignment is permanent as well." ([ordered]@{ GroupId = "$($Item.Assignment.TransitiveByObjectId)"; RoleAssignmentSubType = "$($Item.Assignment.RoleAssignmentSubType)"; PIMAssignmentType = "$($Item.Assignment.PIMAssignmentType)" })
+                if ("$($Item.Assignment.RoleAssignmentSubType)" -like '*Permanent*member*' -and (Test-Permanent $Item.Assignment)) { $GroupRoles[$GroupRoleKey].Standing.Add($Item) }
+            }
+            foreach ($GroupRoleKey in $GroupRoles.Keys) {
+                $Entry = $GroupRoles[$GroupRoleKey]
+                $Item = $Entry.Item
+                $Group = if ($Entry.GroupId) { $Context.Inventory.ObjectsById[$Entry.GroupId] } else { $null }
+                $GroupName = if ($null -ne $Group -and "$($Group.displayName)") { "$($Group.displayName)" } elseif ("$($Item.Assignment.TransitiveByObjectDisplayName)") { "$($Item.Assignment.TransitiveByObjectDisplayName)" } else { $Entry.GroupId }
+                $GroupTier = if ($null -ne $Group -and "$($Group.tierName)") { "$($Group.tierName)" } else { 'Unclassified' }
+                $GroupAssignment = if ($GroupAssignments.ContainsKey($GroupRoleKey)) { $GroupAssignments[$GroupRoleKey] } else { $null }
+                # Each member once (a user can be a direct and a nested member), in the order of the export.
+                $Members = [ordered]@{}
+                foreach ($Member in $Entry.Standing) { if (-not $Members.Contains("$($Member.ObjectId)")) { $Members["$($Member.ObjectId)"] = $Member } }
+                $MemberNames = @(Get-Names @($Members.Keys))
+                $Index = 0
+                $PermanentMembers = @(foreach ($MemberId in $Members.Keys) {
+                        $Member = $Members[$MemberId]
+                        $Nesting = @($Member.Assignment.TransitiveByNestingObjectDisplayNames | Where-Object { "$_" } | ForEach-Object { "$_" })
+                        [ordered]@{ DisplayName = $MemberNames[$Index]; ObjectId = $MemberId; Membership = "$($Member.Assignment.RoleAssignmentSubType)"; NestedThrough = $(if ($Nesting.Count) { $Nesting -join ' > ' } else { '' }) }
+                        $Index++
+                    })
+                $Evidence = [ordered]@{
+                    System                = $Item.System
+                    RoleDefinitionName    = "$($Item.Assignment.RoleDefinitionName)"
+                    RoleAssignmentScopeId = "$($Item.Assignment.RoleAssignmentScopeId)"
+                }
+                if ("$($Item.Assignment.RoleAssignmentScopeName)") { $Evidence['ScopeName'] = "$($Item.Assignment.RoleAssignmentScopeName)" }
+                $Evidence['Tier'] = $Item.Tier
+                $Evidence['PIMAssignmentType'] = "$($Item.Assignment.PIMAssignmentType)"
+                $Evidence['PermanentMemberCount'] = $Members.Count
+                $Evidence['PermanentMembers'] = $PermanentMembers
+                # The ID of the group's assignment in the EAM Dashboard (#assignment=), when the export has it.
+                if ($null -ne $GroupAssignment) { $Evidence['RoleAssignmentInstanceId'] = ($GroupAssignment.InstanceKey -split '\|', 3)[2] }
+                [pscustomobject]@{
+                    Failed             = $Members.Count -gt 0
+                    InstanceKey        = $(if ($null -ne $GroupAssignment) { $GroupAssignment.InstanceKey } else { $GroupRoleKey })
+                    ObjectId           = $Entry.GroupId
+                    ObjectType         = 'group'
+                    DisplayName        = $GroupName
+                    AdminTierLevel     = Get-EntraOpsAdminTierLevel $GroupTier
+                    AdminTierLevelName = $GroupTier
+                    Message            = "Group '$GroupName' grants the Control Plane role $(Get-Role $Item) permanently to $($Members.Count) permanent member(s): $(Join-Limited $MemberNames)."
+                    Evidence           = $Evidence
+                }
             }
         }
         'azureRootScopeAssignment' {

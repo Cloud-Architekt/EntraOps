@@ -10,15 +10,15 @@
     },
     {
       "Id": "EO.1002",
-      "Area": "PrivilegedAssets",
-      "Key": "tierBreach",
+      "Area": "TierBreach",
+      "Key": "breach",
       "Category": "TierBoundaries",
       "Since": "1.2.0"
     },
     {
       "Id": "EO.1003",
-      "Area": "TierBreach",
-      "Key": "breach",
+      "Area": "PrivilegedAssets",
+      "Key": "tierBreach",
       "Category": "TierBoundaries",
       "Since": "1.2.0"
     },

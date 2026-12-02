@@ -41,7 +41,7 @@
         <TableHeaders>
           <TableColumnHeader><Label>RuleId</Label><Width>7</Width></TableColumnHeader>
           <TableColumnHeader><Label>Severity</Label><Width>8</Width></TableColumnHeader>
-          <TableColumnHeader><Label>Status</Label><Width>8</Width></TableColumnHeader>
+          <TableColumnHeader><Label>Status</Label><Width>11</Width></TableColumnHeader>
           <TableColumnHeader><Label>Failed/Evaluated</Label><Width>16</Width><Alignment>Right</Alignment></TableColumnHeader>
           <TableColumnHeader><Label>Title</Label></TableColumnHeader>
         </TableHeaders>
@@ -50,7 +50,7 @@
             <TableColumnItems>
               <TableColumnItem><PropertyName>RuleId</PropertyName></TableColumnItem>
               <TableColumnItem><PropertyName>Severity</PropertyName></TableColumnItem>
-              <TableColumnItem><PropertyName>Status</PropertyName></TableColumnItem>
+              <TableColumnItem><ScriptBlock>if ("$($_.Status)" -eq 'Failed' -and $_.Investigate -eq $true) { 'Investigate' } else { $_.Status }</ScriptBlock></TableColumnItem>
               <TableColumnItem><ScriptBlock>'{0}/{1}' -f $_.FailedCount, $_.EvaluatedCount</ScriptBlock></TableColumnItem>
               <TableColumnItem><PropertyName>Title</PropertyName></TableColumnItem>
             </TableColumnItems>

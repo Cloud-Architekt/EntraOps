@@ -314,7 +314,7 @@ Describe 'EntraOps Maester Pack' -Skip:(-not $script:MaesterPackSource) {
         It 'keeps the reason of a rule that does not apply and lists the objects of a rule skipped for unclassified objects' {
             Save-TestFindings @(
                 @{ RuleId = 'EO.3012'; Status = 'Skipped'; ReasonCode = 'NotApplicable'; Reason = 'All roles allow permanent eligible assignments (reported by EO.3004).'; Results = @() }
-                @{ RuleId = 'EO.1003'; Area = 'TierBreach'; Status = 'Skipped'; ReasonCode = 'Unclassified'; Reason = 'Only unclassified objects are affected: 1 unclassified object(s) with 2 affected role assignments.'; Results = @(); UnclassifiedCount = 2; UnclassifiedResults = @(
+                @{ RuleId = 'EO.1002'; Area = 'TierBreach'; Status = 'Skipped'; ReasonCode = 'Unclassified'; Reason = 'Only unclassified objects are affected: 1 unclassified object(s) with 2 affected role assignments.'; Results = @(); UnclassifiedCount = 2; UnclassifiedResults = @(
                         @{ Instance = @{ ObjectId = 'ffffffff-6666-6666-6666-666666666666'; DisplayName = 'App'; ObjectType = 'serviceprincipal'; AdminTierLevelName = 'Unclassified' }; Message = 'Reaches A.' }
                         @{ Instance = @{ ObjectId = 'ffffffff-6666-6666-6666-666666666666'; DisplayName = 'App'; ObjectType = 'serviceprincipal'; AdminTierLevelName = 'Unclassified' }; Message = 'Reaches B.' }
                     ) }
@@ -322,8 +322,8 @@ Describe 'EntraOps Maester Pack' -Skip:(-not $script:MaesterPackSource) {
             Test-EntraOpsPackFinding -RuleId 'EO.3012' | Should -BeNullOrEmpty
             $script:Detail.SkippedBecause | Should -Be 'NotApplicable'
             $script:Detail.Result | Should -Match 'because it does not apply: All roles allow permanent eligible assignments \(reported by EO\.3004\)\.'
-            Test-EntraOpsPackFinding -RuleId 'EO.1003' | Should -BeNullOrEmpty
-            $script:Detail.SkippedCustomReason | Should -Match '^EntraOps did not report rule EO.1003: Only unclassified objects'
+            Test-EntraOpsPackFinding -RuleId 'EO.1002' | Should -BeNullOrEmpty
+            $script:Detail.SkippedCustomReason | Should -Match '^EntraOps did not report rule EO.1002: Only unclassified objects'
             $script:Detail.Result | Should -Match ([regex]::Escape('| ❔ 🤖 **[App](https://entra.microsoft.com/#view/Microsoft_AAD_IAM/ManagedAppMenuBlade/~/Overview/objectId/ffffffff-6666-6666-6666-666666666666)** | 2 findings, for example: Reaches A. |'))
         }
 
@@ -585,6 +585,7 @@ Describe 'EntraOps Maester Pack' -Skip:(-not $script:MaesterPackSource) {
                 @{ RuleId = 'EO.3004'; Status = 'Skipped'; Reason = 'No directory roles in the scope of this rule (0 evaluated).'; Results = @() }
                 @{ RuleId = 'EO.4003'; Status = 'Passed'; ReasonCode = 'Note'; Reason = '1 excluded group(s) could not be resolved.'; EvaluatedCount = 2; FailedCount = 0; Results = @() }
                 @{ RuleId = 'EO.4004'; Status = 'Failed'; ReasonCode = 'Note'; Reason = 'Set Findings.EmergencyAccessAccounts.'; EvaluatedCount = 2; FailedCount = 1; Results = @(@{ Instance = @{ DisplayName = 'Group'; ObjectType = 'group' }; Message = 'Excluded.' }) }
+                @{ RuleId = 'EO.1008'; Status = 'Passed'; ReasonCode = 'Note'; Reason = "Group 'Tier0.Ops' has no members. Role 'B' has an unresolved approver."; Notes = @("Group 'Tier0.Ops' has no members.", "Role 'B' has an unresolved approver."); EvaluatedCount = 2; FailedCount = 0; Results = @() }
             )
             Test-EntraOpsPackFinding -RuleId 'EO.3001' | Should -BeNullOrEmpty
             $script:Detail.SkippedBecause | Should -Be 'NotApplicable'
@@ -598,6 +599,9 @@ Describe 'EntraOps Maester Pack' -Skip:(-not $script:MaesterPackSource) {
             $script:Detail.Result | Should -Match 'Note: 1 excluded group\(s\) could not be resolved\.'
             Test-EntraOpsPackFinding -RuleId 'EO.4004' | Should -BeFalse
             $script:Detail.Result | Should -Match 'Note: Set Findings\.EmergencyAccessAccounts\.'
+            # Several notes are a list, one line each.
+            Test-EntraOpsPackFinding -RuleId 'EO.1008' | Should -BeTrue
+            $script:Detail.Result | Should -Match ([regex]::Escape("Notes:`n`n- Group 'Tier0.Ops' has no members.`n- Role 'B' has an unresolved approver."))
         }
 
         It 'names the tenant of the results, which is compared only while Microsoft Graph is connected' {
@@ -696,7 +700,7 @@ Describe 'EntraOps Maester Pack' -Skip:(-not $script:MaesterPackSource) {
             $script:Detail.SkippedCustomReason | Should -Match $Expected
             $script:Detail.SkippedCustomReason | Should -Match 'Invoke-EntraOpsAssessment'
             # The console tells it once per run, not with each test.
-            @(Test-EntraOpsPackFinding -RuleId 'EO.1002' 3>&1) | Should -BeNullOrEmpty
+            @(Test-EntraOpsPackFinding -RuleId 'EO.1003' 3>&1) | Should -BeNullOrEmpty
         }
 
         It 'resolves a relative EntraOps.FindingsPath from the current folder and names both' {
@@ -753,12 +757,12 @@ Describe 'EntraOps Maester Pack' -Skip:(-not $script:MaesterPackSource) {
             [ordered]@{
                 SchemaVersion = '1.0'; GeneratedAt = (Get-Date).ToUniversalTime().ToString('o'); Generator = @{ Name = 'EntraOps'; Version = '1.2.0' }; TenantId = 'tenant-1'
                 DataGaps = @(
-                    @{ Code = 'ObjectClassificationFileMissing'; Message = $Gap; Count = 1; RuleIds = @('EO.1001', 'EO.1003', 'EO.2001') }
+                    @{ Code = 'ObjectClassificationFileMissing'; Message = $Gap; Count = 1; RuleIds = @('EO.1001', 'EO.1002', 'EO.2001') }
                     @{ Code = 'GroupOriginUnknown'; Message = $OriginGap; Count = 2; RuleIds = @('EO.4010', 'EO.4011') }
                 )
                 Rules = @(
                     @{ RuleId = 'EO.1001'; Area = 'TierBreach'; Status = 'Passed'; EvaluatedCount = 3; FailedCount = 0; Results = @() }
-                    @{ RuleId = 'EO.1003'; Area = 'TierBreach'; Status = 'Skipped'; ReasonCode = 'Unclassified'; Reason = 'Only unclassified objects are affected: 1 unclassified object(s).'; Results = @() }
+                    @{ RuleId = 'EO.1002'; Area = 'TierBreach'; Status = 'Skipped'; ReasonCode = 'Unclassified'; Reason = 'Only unclassified objects are affected: 1 unclassified object(s).'; Results = @() }
                     @{ RuleId = 'EO.3004'; Area = 'PimRequestFlow'; Status = 'Passed'; EvaluatedCount = 3; FailedCount = 0; Results = @() }
                     @{ RuleId = 'EO.4011'; Area = 'PrivilegedEAM'; Status = 'Passed'; ReasonCode = 'Note'; Reason = 'The origin of 1 group(s) with Control Plane access (Group A) is unknown.'; EvaluatedCount = 3; FailedCount = 0; Results = @() }
                     @{ RuleId = 'EO.2001'; Area = 'PrivilegedAssets'; Status = 'Excluded'; Results = @() }
@@ -767,8 +771,8 @@ Describe 'EntraOps Maester Pack' -Skip:(-not $script:MaesterPackSource) {
             $script:Settings = @{ 'EntraOps.FindingsPath' = $Folder }
 
             Test-EntraOpsPackFinding -RuleId 'EO.1001' | Should -BeTrue
-            $script:Detail.Result | Should -Match ([regex]::Escape("⚠️ Data gap: $Gap"))
-            Test-EntraOpsPackFinding -RuleId 'EO.1003' | Should -BeNullOrEmpty
+            $script:Detail.Result | Should -Match ([regex]::Escape("⚠️ Data gap: $Gap [How to classify objects](https://www.entraops.com/docs/core/index.html#classification-sources)"))
+            Test-EntraOpsPackFinding -RuleId 'EO.1002' | Should -BeNullOrEmpty
             $script:Detail.Result | Should -Match ([regex]::Escape("⚠️ Data gap: $Gap"))
             Test-EntraOpsPackFinding -RuleId 'EO.3004' | Should -BeTrue
             $script:Detail.Result | Should -Not -Match 'Data gap'
@@ -825,9 +829,9 @@ Describe 'EntraOps Maester Pack' -Skip:(-not $script:MaesterPackSource) {
         }
 
         It 'names the Maester tests of the rules that a reason refers to, but keeps the rule of the reason' {
-            $Rules = @([pscustomobject]@{ RuleId = 'EO.2001'; MaesterTestId = 'MP.EOPS.2001' }, [pscustomobject]@{ RuleId = 'EO.1003'; MaesterTestId = 'MP.EOPS.1003' })
-            ConvertTo-EntraOpsPackTestReference -Text 'Classify these objects (EO.2001) to evaluate EO.1003, see EO.9999.' -Rules $Rules -RuleId 'EO.1003' | Should -Be 'Classify these objects (MP.EOPS.2001) to evaluate EO.1003, see EO.9999.'
-            ConvertTo-EntraOpsPackTestReference -Text '' -Rules $Rules -RuleId 'EO.1003' | Should -BeNullOrEmpty
+            $Rules = @([pscustomobject]@{ RuleId = 'EO.2001'; MaesterTestId = 'MP.EOPS.2001' }, [pscustomobject]@{ RuleId = 'EO.1002'; MaesterTestId = 'MP.EOPS.1002' })
+            ConvertTo-EntraOpsPackTestReference -Text 'Classify these objects (EO.2001) to evaluate EO.1002, see EO.9999.' -Rules $Rules -RuleId 'EO.1002' | Should -Be 'Classify these objects (MP.EOPS.2001) to evaluate EO.1002, see EO.9999.'
+            ConvertTo-EntraOpsPackTestReference -Text '' -Rules $Rules -RuleId 'EO.1002' | Should -BeNullOrEmpty
         }
     }
 }
