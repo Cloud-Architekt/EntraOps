@@ -98,6 +98,24 @@ Describe 'Get-EntraOpsFindingRule' {
         }
     }
 
+    It 'maps every rule to MITRE ATT&CK and framework requirements as Maester 3.0 expects' {
+        foreach ($Rule in $script:Rules) {
+            # Technique IDs or the single value None (Maester test schema).
+            @($Rule.Mitre).Count | Should -BeGreaterThan 0 -Because "$($Rule.Id) needs a MITRE ATT&CK mapping (or None)"
+            foreach ($Technique in $Rule.Mitre) { $Technique | Should -Match '^(T[0-9]{4}(\.[0-9]{3})?|None)$' -Because $Rule.Id }
+            if (@($Rule.Mitre) -contains 'None') { @($Rule.Mitre).Count | Should -Be 1 -Because "None is the only technique of $($Rule.Id)" }
+            @($Rule.Control).Count | Should -BeGreaterThan 0 -Because "$($Rule.Id) needs a framework requirement"
+            foreach ($Control in $Rule.Control) { $Control | Should -Match '^nist-800-53-r5:[A-Z]{2}-\d+(\(\d+\))?$' -Because $Rule.Id }
+            # Service plans that Maester knows (MaesterLicenseTable.psd1); the tenant needs any one of them.
+            foreach ($License in $Rule.License) { $License | Should -BeIn @('AAD_PREMIUM', 'AAD_PREMIUM_P2', 'Entra_Identity_Governance') -Because $Rule.Id }
+            foreach ($Product in $Rule.RelatedProduct) { $Product | Should -Not -Be $Rule.Product -Because "$($Rule.Id) relates other products only" }
+        }
+        # Licenses only gate the rules whose feature needs them: the PIM settings, access packages and Conditional Access.
+        @($script:Rules | Where-Object { $_.Area -in 'PimRequestFlow', 'AccessPackageFlow' -and @($_.License).Count -eq 0 }).Id | Should -BeNullOrEmpty
+        (Get-EntraOpsFindingRule -Id 'EO.4003').License | Should -Be @('AAD_PREMIUM')
+        @($script:Rules | Where-Object { $_.Category -eq 'TierBoundaries' -and $_.Area -in 'TierBreach', 'PrivilegedAssets', 'PrivilegedEAM' -and @($_.License).Count -gt 0 }).Id | Should -BeNullOrEmpty -Because 'tier breaches apply whatever the tenant is licensed for'
+    }
+
     It 'filters by area, ID and key' {
         @(Get-EntraOpsFindingRule -Area TierBreach).Id | Should -Be @('EO.1001', 'EO.1002')
         @(Get-EntraOpsFindingRule -Id 'EO.300*').Count | Should -Be 9
@@ -162,7 +180,7 @@ Describe 'Get-EntraOpsFindingRule' {
         }
         (Get-EntraOpsFindingRule -Id EO.1001).ReportSeverity | Should -BeExactly 'tier0Breach'
         (Get-EntraOpsFindingRule -Id EO.6001).ReportSeverity | Should -BeExactly 'fail'
-        (Get-EntraOpsFindingRule -Id EO.4009).ReportSeverity | Should -BeExactly 'low'
+        (Get-EntraOpsFindingRule -Id EO.4009).ReportSeverity | Should -BeExactly 'medium'
         (Get-EntraOpsFindingRule -Id EO.4010).ReportSeverity | Should -BeExactly 'info'
         (Get-EntraOpsFindingRule -Id EO.4008).ReportSeverity | Should -BeExactly 'medium'
         # An informational flow rule: listed with the risk flags, not counted as one.

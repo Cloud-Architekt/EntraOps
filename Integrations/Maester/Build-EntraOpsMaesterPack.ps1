@@ -220,6 +220,23 @@ function Get-MaesterRemediationRating($Rule) {
     "`n        UserImpact         = $(ConvertTo-AttributeString $Rule.UserImpact),`n        ImplementationCost = $(ConvertTo-AttributeString $Rule.Effort),"
 }
 
+# A string array of the attribute: one constant, or a list of constants in parentheses.
+function ConvertTo-AttributeArray([string[]]$Values) {
+    if ($Values.Count -eq 1) { return ConvertTo-AttributeString $Values[0] }
+    '(' + (@($Values | ForEach-Object { ConvertTo-AttributeString $_ }) -join ', ') + ')'
+}
+
+# The mappings of the rule (Maester 3.0 taxonomy): the MITRE ATT&CK techniques, the framework requirements and the
+# products it also evaluates. License names the service plans of the evaluated feature: Maester skips the test
+# when it is connected to a tenant that has none of them, else the pack reports the EntraOps result.
+function Get-MaesterMapping($Rule) {
+    $Lines = foreach ($Field in 'RelatedProduct', 'Mitre', 'Control', 'License') {
+        $Values = @($Rule.$Field | Where-Object { $_ })
+        if ($Values.Count -gt 0) { "`n        $($Field.PadRight(18)) = $(ConvertTo-AttributeArray $Values)," }
+    }
+    -join @($Lines)
+}
+
 # Test functions are named after what they check: Test-EntraOps<Subject><Key>, for example Test-EntraOpsObjectTierBreach.
 $FunctionSubject = @{ PrivilegedAssets = 'Object'; TierBreach = 'AssignmentPath'; PrivilegedEAM = 'Privileged'; PimRequestFlow = 'PimRole'; AccessPackageFlow = 'AccessPackage'; TenantGovernance = 'Setting'; PrivilegeHistory = 'History' }
 
@@ -243,7 +260,7 @@ function $FunctionName {
         Id                 = $(ConvertTo-AttributeString $Rule.MaesterTestId),
         Title              = $(ConvertTo-AttributeString $Rule.CheckTitle),
         Severity           = $(ConvertTo-AttributeString $Rule.Severity),$(Get-MaesterRemediationRating $Rule)
-        Product            = $(ConvertTo-AttributeString $Rule.Product),
+        Product            = $(ConvertTo-AttributeString $Rule.Product),$(Get-MaesterMapping $Rule)
         Feature            = $(ConvertTo-AttributeString $Rule.Feature),
         Area               = 'privileged-access',
         ResourceType       = $(ConvertTo-AttributeString (Get-MaesterResourceType $Rule)),

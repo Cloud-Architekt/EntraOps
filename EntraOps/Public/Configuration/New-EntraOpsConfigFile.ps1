@@ -309,6 +309,13 @@ When enabled, run New-EntraOpsWorkloadIdentity afterwards to grant the workload 
     Start run, so a job that never starts can't block the snapshot. Written as
     TenantGovernanceSnapshot.PendingJobMaxAgeInHours. Default is 24; 0 never releases a pending job by its age.
 
+.PARAMETER TenantGovernanceSnapshotMonthlyResourceQuota
+    The resources Microsoft Graph extracts into Tenant Governance snapshots per tenant and month, across all
+    snapshots. The snapshot warns and reports the data gap TenantGovernanceQuotaRisk when the schedule uses 80 % of it.
+    Written as TenantGovernanceSnapshot.MonthlyResourceQuota. Default is 20000, the base capacity of Microsoft Entra
+    ID P1 and P2; each Microsoft Entra ID Governance license adds 35 resources a month (for example 23500 with 100
+    licenses, see https://learn.microsoft.com/entra/id-governance/tenant-governance/licensing#configuration-management).
+
 .PARAMETER RbacSystems
     Array of RBAC systems to collect and classify. Written as RbacSystems and as
     AutomatedControlPlaneScopeUpdate.EntraOpsScopes. Default is Azure, EntraID, IdentityGovernance, ResourceApps
@@ -568,6 +575,10 @@ function New-EntraOpsConfigFile {
         [Parameter(Mandatory = $false)]
         [ValidateRange(0, 8760)]
         [int]$TenantGovernanceSnapshotPendingJobMaxAgeInHours = 24,
+
+        [Parameter(Mandatory = $false)]
+        [ValidateRange(1, [int]::MaxValue)]
+        [int]$TenantGovernanceSnapshotMonthlyResourceQuota = 20000,
 
         [Parameter(Mandatory = $false)]
         [ValidateSet("Azure", "EntraID", "IdentityGovernance", "DeviceManagement", "ResourceApps", "Defender")]
@@ -838,6 +849,7 @@ function New-EntraOpsConfigFile {
             SnapshotDisplayNamePrefix           = "EntraOps TG"
             SnapshotResourceFileNaming          = $TenantGovernanceSnapshotResourceFileNaming
             PendingJobMaxAgeInHours             = $TenantGovernanceSnapshotPendingJobMaxAgeInHours
+            MonthlyResourceQuota                = $TenantGovernanceSnapshotMonthlyResourceQuota
             SnapshotScheduledTrigger            = $EnableTenantGovernanceSnapshot
             SnapshotScheduledCron               = $TenantGovernanceSnapshotScheduledCron
             SnapshotScheduledCronComplete       = $TenantGovernanceSnapshotScheduledCronComplete

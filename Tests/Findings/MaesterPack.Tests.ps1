@@ -154,6 +154,19 @@ Describe 'EntraOps Maester Pack' -Skip:(-not $script:MaesterPackSource) {
         $Investigate | Should -Not -Match 'UserImpact|ImplementationCost'
     }
 
+    It 'maps the tests to MITRE ATT&CK, framework requirements, licenses and related products' {
+        $TierBreach = Get-Content -LiteralPath (Join-Path $script:PackRoot 'tests/Test.MP.EOPS.1001.ps1') -Raw
+        $TierBreach | Should -Match "RelatedProduct\s+=\s+'azure',"
+        $TierBreach | Should -Match "Mitre\s+=\s+\('T1078\.004', 'T1098\.003'\),"
+        $TierBreach | Should -Match "Control\s+=\s+\('nist-800-53-r5:AC-5', 'nist-800-53-r5:AC-6'\),"
+        $TierBreach | Should -Not -Match 'License'
+        $Pim = Get-Content -LiteralPath (Join-Path $script:PackRoot 'tests/Test.MP.EOPS.3006.ps1') -Raw
+        $Pim | Should -Match "License\s+=\s+\('AAD_PREMIUM_P2', 'Entra_Identity_Governance'\),"
+        $Pim | Should -Not -Match 'RelatedProduct'
+        Get-Content -LiteralPath (Join-Path $script:PackRoot 'tests/Test.MP.EOPS.4003.ps1') -Raw | Should -Match "License\s+=\s+'AAD_PREMIUM',"
+        Get-Content -LiteralPath (Join-Path $script:PackRoot 'tests/Test.MP.EOPS.2001.ps1') -Raw | Should -Match "Mitre\s+=\s+'None',"
+    }
+
     It 'records the new rules of a release in the lock file and marks deprecated rules' {
         $Repo = Join-Path $TestDrive 'release-repo'
         New-Item -ItemType Directory -Path $Repo | Out-Null
@@ -771,9 +784,11 @@ Describe 'EntraOps Maester Pack' -Skip:(-not $script:MaesterPackSource) {
             $script:Settings = @{ 'EntraOps.FindingsPath' = $Folder }
 
             Test-EntraOpsPackFinding -RuleId 'EO.1001' | Should -BeTrue
-            $script:Detail.Result | Should -Match ([regex]::Escape("⚠️ Data gap: $Gap [How to classify objects](https://www.entraops.com/docs/core/index.html#classification-sources)"))
+            # A pass with a classification gap says that it is provisional; other results show the gap only.
+            $script:Detail.Result | Should -Match ([regex]::Escape("⚠️ Data gap: This check passed with unclassified objects counted as User Access, so classifying them can still add results. $Gap [How to classify objects](https://www.entraops.com/docs/core/index.html#classification-sources)"))
             Test-EntraOpsPackFinding -RuleId 'EO.1002' | Should -BeNullOrEmpty
             $script:Detail.Result | Should -Match ([regex]::Escape("⚠️ Data gap: $Gap"))
+            $script:Detail.Result | Should -Not -Match 'This check passed'
             Test-EntraOpsPackFinding -RuleId 'EO.3004' | Should -BeTrue
             $script:Detail.Result | Should -Not -Match 'Data gap'
             Test-EntraOpsPackFinding -RuleId 'EO.4011' | Should -BeTrue

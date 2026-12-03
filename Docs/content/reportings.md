@@ -597,8 +597,9 @@ are available outside the reports, for example as Maester tests.
   `PawAssociationNotPopulated` and `WorkAccountNotPopulated` (no user of the tenant has an associated PAW or work
   account, so EO.4007/EO.4008 or EO.4009 report every privileged user), and the gaps of the Tenant Governance
   snapshot that the rules read: `TenantGovernanceSnapshotOutdated` (older than its maximum age),
-  `TenantGovernanceQuotaRisk` (the snapshots of the schedule extract 80 % or more of the 20,000 resources Microsoft
-  Graph extracts per tenant and month, see [Snapshot quota](../tenant-governance/index.html#snapshot-quota)),
+  `TenantGovernanceQuotaRisk` (the snapshots of the schedule extract 80 % or more of the resources Microsoft Graph
+  extracts per tenant and month, `TenantGovernanceSnapshot.MonthlyResourceQuota`, default 20,000, see
+  [Snapshot quota](../tenant-governance/index.html#snapshot-quota)),
   `TenantGovernanceResourceTypeStale` (a type that could not be captured and comes from an earlier snapshot) and
   `TenantGovernanceResourceTypeIncomplete` (a type exported with errors, for example a Conditional Access policy
   whose excluded group no longer exists). `EO.4010` and `EO.4011` also name the first two in their note. The Privileged EAM collection warns about remote groups whose

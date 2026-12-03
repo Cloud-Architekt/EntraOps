@@ -347,6 +347,13 @@ Describe 'Privileged EAM findings' {
         $Result.Reason | Should -BeLike "1 emergency access account(s) of Findings.EmergencyAccessAccounts are not reported: '*' ($(Get-TestId 1))."
     }
 
+    It 'names the users with a permanent Global Administrator assignment when no emergency access account is set' {
+        $Result = $script:Results['permanentControlPlaneAssignment']
+        $Result.Parameters.EmergencyAccessAccounts | Should -BeNullOrEmpty
+        $Result.ReasonCode | Should -Be 'Note'
+        $Result.Reason | Should -BeLike "Findings.EmergencyAccessAccounts is not set, so emergency access accounts are reported as well. 1 user(s) hold Global Administrator as a permanent assignment: 'Object 1' ($(Get-TestId 1)). If they are emergency access accounts*"
+    }
+
     It 'reports a custom role with Control Plane permissions once per role' {
         $Result = $script:Results['customRoleControlPlane']
         $Result.EvaluatedCount | Should -Be 2

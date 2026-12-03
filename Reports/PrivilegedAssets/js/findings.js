@@ -25,7 +25,7 @@
         { key: "restrictedManagementGap", id: "EO.4005", title: "Restricted management not applied", severity: "Medium", category: "AccountProtection" },
         { key: "deviceNotPaw", id: "EO.4007", title: "Owns non-PAW devices", severity: "Medium", category: "AccountProtection" },
         { key: "pawMissing", id: "EO.4008", title: "No associated PAW", severity: "Medium", category: "AccountProtection" },
-        { key: "workAccountMissing", id: "EO.4009", title: "No associated work account", severity: "Low", category: "AccountProtection" },
+        { key: "workAccountMissing", id: "EO.4009", title: "No associated work account", severity: "Medium", category: "AccountProtection" },
         { key: "foreign", id: "EO.4010", title: "Role assignment of a principal managed by another tenant", severity: "Info", category: "AccountProtection", investigate: true },
         { key: "sponsorMissing", id: "EO.5003", title: "No sponsor", severity: "Medium", category: "WorkloadIdentities" }
     ];

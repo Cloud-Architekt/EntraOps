@@ -1,6 +1,21 @@
 # Change Log
 All essential changes on EntraOps will be documented in this changelog.
 
+## [1.2.1] - 2026-12-03
+
+### Added
+- **Finding rules**: MITRE ATT&CK techniques, NIST SP 800-53 controls, required licenses and related products for every rule (`Get-EntraOpsFindingRule`, EntraOps Maester Pack).
+- **Tenant Governance**: `TenantGovernanceSnapshot.MonthlyResourceQuota` (default `20000`) sets the monthly snapshot quota of the tenant: 20,000 plus 35 for each Microsoft Entra ID Governance license. See [Snapshot quota](https://www.entraops.com/docs/tenant-governance/index.html#snapshot-quota).
+- **`EO.3001`**: without `Findings.EmergencyAccessAccounts`, users with a permanent Global Administrator assignment are named as emergency access account candidates.
+
+### Changed
+- **Severity**: `EO.3006` High to Medium, `EO.3008` Medium to Low, `EO.4009` Low to Medium.
+- **User impact and effort**: `EO.1004` and `EO.1005` Medium user impact; `EO.6006` Medium effort and user impact.
+
+### Fixed
+- **`EO.4003`**: the note on policies with the same single exclusion no longer seems to contradict the number of results.
+- **Data gaps of the Tenant Governance snapshot**: a rule names only the export errors and outdated resource types it reads (PIM rules no longer list Conditional Access errors, and vice versa).
+
 ## [1.2.0] - 2026-12-02
 
 ### Added

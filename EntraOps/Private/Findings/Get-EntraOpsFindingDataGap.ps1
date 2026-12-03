@@ -151,6 +151,7 @@ function Get-EntraOpsFindingTenantGovernanceGap {
           * TenantGovernanceResourceTypeIncomplete: resource types exported with errors (PublishedWithErrors), without
             the known limitation of the snapshot export (Test-EntraOpsTenantGovernanceKnownExportLimitation) when no
             resource of the type was retained from the previous snapshot.
+            Both are one gap per group of resource types that feed the same rules, so a rule names only the types it reads.
         Resource types that no rule reads (for example the Security & Compliance types) are not counted.
     .PARAMETER ReportData
         The report data of Import-EntraOpsReportFindingData.
@@ -206,15 +207,20 @@ function Get-EntraOpsFindingTenantGovernanceGap {
         $Invariant = [cultureinfo]::InvariantCulture
         [pscustomobject][ordered]@{
             Code    = 'TenantGovernanceQuotaRisk'
-            Message = "The last Tenant Governance snapshot extracted $(([double]$Quota['extractedResourceCount']).ToString('N0', $Invariant)) resources; at the schedule of SnapshotScheduledCron ('$($Quota['snapshotScheduledCron'])', about $($Quota['snapshotsPerMonth']) snapshots a month) that is about $(([double]$Quota['monthlyResourceCount']).ToString('N0', $Invariant)) of the $(([double]$Quota['monthlyQuota']).ToString('N0', $Invariant)) resources Microsoft Graph extracts per tenant and month. When the quota is used up, no snapshot is created until the next month, and the rules evaluate the configuration of the last one. Remove resource types with many resources from TenantGovernanceSnapshot.ResourcesToInclude, or take snapshots less often."
+            Message = "The last Tenant Governance snapshot extracted $(([double]$Quota['extractedResourceCount']).ToString('N0', $Invariant)) resources; at the schedule of SnapshotScheduledCron ('$($Quota['snapshotScheduledCron'])', about $($Quota['snapshotsPerMonth']) snapshots a month) that is about $(([double]$Quota['monthlyResourceCount']).ToString('N0', $Invariant)) of the $(([double]$Quota['monthlyQuota']).ToString('N0', $Invariant)) resources Microsoft Graph extracts per tenant and month. When the quota is used up, no snapshot is created until the next month, and the rules evaluate the configuration of the last one. Remove resource types with many resources from TenantGovernanceSnapshot.ResourcesToInclude, or take snapshots less often. If the tenant has Microsoft Entra ID Governance licenses (35 more resources a month each), set its quota in TenantGovernanceSnapshot.MonthlyResourceQuota."
             Count   = 1
             RuleIds = @(Get-TypeRuleId @($TypeRules.Keys))
         }
     }
 
+    # Resource types that feed the same rules share one gap, so a rule names only the types it reads.
+    function Group-TypeByRule([string[]]$ResourceTypes) {
+        @($ResourceTypes | Sort-Object -Unique) | Group-Object { @($TypeRules[$_]) -join '|' }
+    }
+
     $Stale = @($States | Where-Object { "$($_['status'])" -eq 'PreservedStale' })
-    if ($Stale.Count -gt 0) {
-        $Types = @($Stale | ForEach-Object { "$($_['resourceType'])".ToLowerInvariant() } | Sort-Object -Unique)
+    foreach ($Group in @(Group-TypeByRule @($Stale | ForEach-Object { "$($_['resourceType'])".ToLowerInvariant() }))) {
+        $Types = @($Group.Group)
         [pscustomobject][ordered]@{
             Code    = 'TenantGovernanceResourceTypeStale'
             Message = "The Tenant Governance snapshot could not capture $(Join-EntraOpsFindingName $Types), so the rules evaluate $(if ($Types.Count -eq 1) { 'its' } else { 'their' }) configuration of an earlier snapshot. See the diagnostics in the Configuration Analyzer report and take a new snapshot."
@@ -244,12 +250,13 @@ function Get-EntraOpsFindingTenantGovernanceGap {
         }
     }
     $Incomplete = @($Incomplete)
-    if ($Incomplete.Count -gt 0) {
+    foreach ($Group in @(Group-TypeByRule @($Incomplete.Type))) {
+        $Entries = @($Incomplete | Where-Object { $_.Type -in $Group.Group })
         [pscustomobject][ordered]@{
             Code    = 'TenantGovernanceResourceTypeIncomplete'
-            Message = "The Tenant Governance snapshot exported resource types with errors, so the rules evaluate them without the parts Microsoft Graph could not export (a reference to a deleted object leaves the setting without it): $($Incomplete.Text -join '; ')"
-            Count   = $Incomplete.Count
-            RuleIds = @(Get-TypeRuleId @($Incomplete.Type))
+            Message = "The Tenant Governance snapshot exported resource types with errors, so the rules evaluate them without the parts Microsoft Graph could not export (a reference to a deleted object leaves the setting without it): $($Entries.Text -join '; ')"
+            Count   = $Entries.Count
+            RuleIds = @(Get-TypeRuleId @($Entries.Type))
         }
     }
 }

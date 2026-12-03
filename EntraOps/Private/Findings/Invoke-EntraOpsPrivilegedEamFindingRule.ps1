@@ -189,6 +189,9 @@ function Invoke-EntraOpsPrivilegedEamFindingRule {
             $EmergencyAccess = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
             foreach ($Entry in @(@($Rule.ParameterValues['EmergencyAccessAccounts']) | Where-Object { "$_" })) { $null = $EmergencyAccess.Add("$Entry".Trim()) }
             $SkippedEmergencyAccess = [System.Collections.Generic.List[string]]::new()
+            # Without the setting, emergency access accounts are reported too: users with a permanent Global Administrator
+            # assignment are named in the reason as candidates for the setting (as EO.4003 names the excluded users).
+            $EmergencyAccessCandidates = [System.Collections.Generic.List[string]]::new()
             foreach ($Item in $Assignments) {
                 # Delegated access of Tenant Governance is granted by the managing tenant and cannot be converted to PIM here.
                 if ($Item.System -notin 'EntraID', 'Azure' -or $Item.ObjectType -ne 'user' -or "$($Item.Assignment.RoleAssignmentType)" -ne 'Direct' -or $Item.Tier -ne 'ControlPlane' -or "$($Item.Assignment.RoleAssignmentSubType)" -like '*Delegated Admin*') { continue }
@@ -201,10 +204,18 @@ function Invoke-EntraOpsPrivilegedEamFindingRule {
                         continue
                     }
                 }
-                New-AssignmentInstance $Item (Test-Permanent $Item.Assignment) "User '$($Item.DisplayName)' holds the Control Plane role $(Get-Role $Item) as a permanent assignment." ([ordered]@{ PIMAssignmentType = "$($Item.Assignment.PIMAssignmentType)" })
+                $IsPermanent = Test-Permanent $Item.Assignment
+                if ($IsPermanent -and $EmergencyAccess.Count -eq 0 -and $Item.System -eq 'EntraID' -and ("$($Item.Assignment.RoleDefinitionName)" -eq 'Global Administrator' -or "$($Item.Assignment.RoleDefinitionId)" -eq '62e90394-69f5-4237-9190-012177145e10')) {
+                    $Label = "'$($Item.DisplayName)' ($($Item.ObjectId))"
+                    if (-not $EmergencyAccessCandidates.Contains($Label)) { $EmergencyAccessCandidates.Add($Label) }
+                }
+                New-AssignmentInstance $Item $IsPermanent "User '$($Item.DisplayName)' holds the Control Plane role $(Get-Role $Item) as a permanent assignment." ([ordered]@{ PIMAssignmentType = "$($Item.Assignment.PIMAssignmentType)" })
             }
             if ($SkippedEmergencyAccess.Count -gt 0) {
                 [pscustomobject]@{ NoteOnly = $true; Note = "$($SkippedEmergencyAccess.Count) emergency access account(s) of Findings.EmergencyAccessAccounts are not reported: $(Join-EntraOpsFindingName $SkippedEmergencyAccess)." }
+            }
+            if ($EmergencyAccessCandidates.Count -gt 0) {
+                [pscustomobject]@{ NoteOnly = $true; Note = "Findings.EmergencyAccessAccounts is not set, so emergency access accounts are reported as well. $($EmergencyAccessCandidates.Count) user(s) hold Global Administrator as a permanent assignment: $(Join-EntraOpsFindingName $EmergencyAccessCandidates). If they are emergency access accounts, add them to Findings.EmergencyAccessAccounts (it also applies to EO.4003, EO.4008 and EO.4009)." }
             }
         }
         'permanentControlPlaneMembership' {

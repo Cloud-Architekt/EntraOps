@@ -1576,8 +1576,11 @@ function Test-EntraOpsPackFinding {
             @($findingSet.DataGaps) | Where-Object { $_ -and "$($_.Message)" -and @($_.RuleIds) -contains $RuleId -and "$($_.Code)" -notin 'GroupOriginUnknown', 'RemoteGroupMembersMissing' } |
                 ForEach-Object {
                     # Gaps of the object classification link to the documentation of the classification sources.
-                    $help = if ("$($_.Code)" -in 'ObjectTierCoverageLow', 'ObjectClassificationFileMissing') { ' [How to classify objects](https://www.entraops.com/docs/core/index.html#classification-sources)' } else { '' }
-                    "⚠️ $(ConvertTo-EntraOpsPackMarkdownCell "Data gap: $($_.Message)")$help"
+                    $isClassificationGap = "$($_.Code)" -in 'ObjectTierCoverageLow', 'ObjectClassificationFileMissing'
+                    $help = if ($isClassificationGap) { ' [How to classify objects](https://www.entraops.com/docs/core/index.html#classification-sources)' } else { '' }
+                    # The message of the gap explains failed results; a pass with a classification gap is provisional.
+                    $passNote = if ($isClassificationGap -and "$($rule.Status)" -eq 'Passed') { 'This check passed with unclassified objects counted as User Access, so classifying them can still add results. ' } else { '' }
+                    "⚠️ $(ConvertTo-EntraOpsPackMarkdownCell "Data gap: $passNote$($_.Message)")$help"
                 }
         })
     $footer = (@($exclusionNote) + $gapNotes + @($findingsView, $reportsNote, "_$($source)_") | Where-Object { $_ }) -join "`n`n"

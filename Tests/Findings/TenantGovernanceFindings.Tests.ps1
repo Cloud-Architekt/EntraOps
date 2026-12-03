@@ -240,6 +240,41 @@ Describe 'Tenant Governance and Privilege History findings' {
         @($Results.Values | ForEach-Object { $_.DataGaps } | Where-Object Code -eq 'TenantGovernanceResourceTypeStale').Count | Should -Be 0
     }
 
+    It 'names only the resource types a rule reads in its data gaps of the snapshot' {
+        $Folder = Join-Path $TestDrive 'snapshot-health-scoped'
+        Copy-Item -LiteralPath $script:Root -Destination $Folder -Recurse
+        $Path = "$Folder/ConfigurationAnalyzer/data/configuration-analyzer-data.js"
+        $Content = Get-Content -LiteralPath $Path -Raw
+        $Data = $Content.Substring($Content.IndexOf('=') + 1).TrimEnd().TrimEnd(';') | ConvertFrom-Json -AsHashtable -DateKind String
+        $Data.snapshotHealth = [ordered]@{
+            status = 'partiallySuccessful'; isComplete = $false; isStale = $false; ageHours = 1; maxAgeHours = 30
+            resourceTypeStates = @(
+                [ordered]@{ resourceType = 'microsoft.entra.conditionalaccesspolicy'; status = 'PublishedWithErrors'; retainedResourceCount = 0 }
+                [ordered]@{ resourceType = 'microsoft.entra.rolesetting'; status = 'PublishedWithErrors'; retainedResourceCount = 0 }
+                [ordered]@{ resourceType = 'microsoft.entra.administrativeunit'; status = 'PreservedStale'; retainedResourceCount = 0 }
+                [ordered]@{ resourceType = 'microsoft.entra.roledefinition'; status = 'PreservedStale'; retainedResourceCount = 0 }
+            )
+            diagnostics = @(
+                [ordered]@{ resourceType = 'microsoft.entra.conditionalaccesspolicy'; errorCategory = 'ExportError'; errorCode = 'Request_ResourceNotFound'; occurrences = 15; message = "Couldn't find ExcludedGroup '<id>', that is defined in policy 'Block legacy'. Skipping group. [Request_ResourceNotFound] : Resource '<id>' does not exist." }
+                [ordered]@{ resourceType = 'microsoft.entra.rolesetting'; errorCategory = 'ExportError'; errorCode = 'RoleSettingNotFound'; occurrences = 1; message = 'The role setting of a role was not found. [RoleSettingNotFound]' }
+            )
+        }
+        "window.ENTRAOPS_CONFIGANALYZER_DATA = $($Data | ConvertTo-Json -Depth 20 -Compress);" | Set-Content -LiteralPath $Path
+
+        $Results = @{}
+        foreach ($Result in Invoke-EntraOpsFindingEvaluation -Area TenantGovernance -ReportPath $Folder -ConfigFilePath (Join-Path $TestDrive 'none.json') -WarningAction SilentlyContinue) { $Results[$Result.Key] = $Result }
+        $Ca = @($Results['conditionalAccessControlPlaneExclusion'].DataGaps)
+        @($Ca.Code) | Should -Be @('TenantGovernanceResourceTypeIncomplete')
+        $Ca[0].Message | Should -BeLike '*microsoft.entra.conditionalaccesspolicy (15 error(s)*'
+        $Ca[0].Message | Should -Not -BeLike '*rolesetting*'
+        $Pim = @($Results['controlPlaneActivationDuration'].DataGaps)
+        @($Pim | Where-Object Code -eq 'TenantGovernanceResourceTypeIncomplete').Message | Should -BeLike '*microsoft.entra.rolesetting (1 error(s)*'
+        @($Pim | Where-Object Code -eq 'TenantGovernanceResourceTypeIncomplete').Message | Should -Not -BeLike '*conditionalaccesspolicy*'
+        @($Pim | Where-Object Code -eq 'TenantGovernanceResourceTypeStale').Message | Should -BeLike '*could not capture*roledefinition*'
+        @($Pim | Where-Object Code -eq 'TenantGovernanceResourceTypeStale').Message | Should -Not -BeLike '*administrativeunit*'
+        @($Results['dynamicPrivilegedAdministrativeUnit'].DataGaps | Where-Object Code -eq 'TenantGovernanceResourceTypeStale').Message | Should -Not -BeLike '*roledefinition*'
+    }
+
     It 'notes a risk to use up the monthly snapshot quota on the rules that read the snapshot' {
         $Folder = Join-Path $TestDrive 'snapshot-quota'
         Copy-Item -LiteralPath $script:Root -Destination $Folder -Recurse
@@ -248,7 +283,7 @@ Describe 'Tenant Governance and Privilege History findings' {
         $Data = $Content.Substring($Content.IndexOf('=') + 1).TrimEnd().TrimEnd(';') | ConvertFrom-Json -AsHashtable -DateKind String
         $Data.snapshotHealth = [ordered]@{
             status = 'succeeded'; isComplete = $true; isStale = $false; ageHours = 1; maxAgeHours = 30; staleResourceTypes = @(); resourceTypeStates = @(); diagnostics = @()
-            quotaEstimate = [ordered]@{ extractedResourceCount = 2340; snapshotScheduledCron = '0 6 * * *'; snapshotsPerMonth = 31; monthlyResourceCount = 72540; monthlyQuota = 20000; atRisk = $true }
+            quotaEstimate = [ordered]@{ extractedResourceCount = 2340; snapshotScheduledCron = '0 6 * * *'; snapshotsPerMonth = 31; monthlyResourceCount = 72540; monthlyQuota = 23500; atRisk = $true }
         }
         "window.ENTRAOPS_CONFIGANALYZER_DATA = $($Data | ConvertTo-Json -Depth 20 -Compress);" | Set-Content -LiteralPath $Path
 
@@ -256,7 +291,8 @@ Describe 'Tenant Governance and Privilege History findings' {
         foreach ($Result in Invoke-EntraOpsFindingEvaluation -Area TenantGovernance -ReportPath $Folder -ConfigFilePath (Join-Path $TestDrive 'none.json') -WarningAction SilentlyContinue) { $Results[$Result.Key] = $Result }
         $Gap = @($Results['conditionalAccessControlPlaneExclusion'].DataGaps | Where-Object Code -eq 'TenantGovernanceQuotaRisk')
         $Gap.Count | Should -Be 1
-        $Gap[0].Message | Should -BeLike "The last Tenant Governance snapshot extracted 2,340 resources; at the schedule of SnapshotScheduledCron ('0 6 * * *', about 31 snapshots a month) that is about 72,540 of the 20,000 resources*"
+        $Gap[0].Message | Should -BeLike "The last Tenant Governance snapshot extracted 2,340 resources; at the schedule of SnapshotScheduledCron ('0 6 * * *', about 31 snapshots a month) that is about 72,540 of the 23,500 resources*"
+        $Gap[0].Message | Should -BeLike '*Microsoft Entra ID Governance licenses (35 more resources a month each), set its quota in TenantGovernanceSnapshot.MonthlyResourceQuota.'
         @($Results['accessPackageExpiration'].DataGaps | Where-Object Code -eq 'TenantGovernanceQuotaRisk').Count | Should -Be 1
     }
 
@@ -360,6 +396,8 @@ Describe 'Tenant Governance and Privilege History findings' {
             @($Group.Evidence.Policies.DisplayName) | Should -Be @('Require MFA', 'Block legacy', 'Require device')
             $Group.Message | Should -BeLike "3 enabled Conditional Access policies do not apply to the excluded Control Plane group 'CP Admins'*Require MFA, Block legacy, Require device."
             ($Result.Results | Where-Object { $_.Instance.DisplayName -eq 'Require terms' }).Evidence.ExcludedControlPlane | Should -Be @('breakglass@contoso.com', 'CP Admins')
+            # The note counts policies, the results count the collapsed policies once: the note says so.
+            $Result.Reason | Should -BeLike "3 of 4 policies with a reported exclusion only exclude 'CP Admins'. They are one result of this rule, so the affected instances count these 3 policies once. *"
         }
 
         It 'fails a required authentication context that no enabled Conditional Access policy targets (EO.3006, EO.3009)' {

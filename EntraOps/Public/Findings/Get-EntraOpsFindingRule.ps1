@@ -39,6 +39,11 @@
     References lists the resources of a rule (Title, Url and Type: Learn for Microsoft Learn, Graph for the
     Microsoft Graph reference, EntraOps for the EntraOps documentation), which the reports and the Maester
     test descriptions link.
+    Mitre lists the MITRE ATT&CK techniques that the checked control prevents or detects (or None), Control the
+    framework requirements it supports (<framework-key>:<requirement-id>, for example nist-800-53-r5:AC-6),
+    License the service plans of the feature the rule evaluates (any one is enough, as Maester checks them) and
+    RelatedProduct the other products whose access the rule evaluates (azure for the role assignments of Azure).
+    The EntraOps Maester Pack writes them to its tests.
 
 .PARAMETER Area
     Return only the rules of these areas. The areas and categories come from the catalog (tab completion);
@@ -129,6 +134,10 @@ function Get-EntraOpsFindingRule {
             Investigate           = [bool]$Rule.Investigate
             ReportSeverity        = $ReportSeverity
             Product               = $(if ($Rule.Product) { $Rule.Product } else { 'entra' })
+            RelatedProduct        = @(@($Rule.RelatedProduct) | Where-Object { $_ })
+            Mitre                 = @(@($Rule.Mitre) | Where-Object { $_ })
+            Control               = @(@($Rule.Control) | Where-Object { $_ })
+            License               = @(@($Rule.License) | Where-Object { $_ })
             Feature               = $Rule.Feature
             ResourceType          = $Rule.ResourceType
             Lifecycle             = $(if ($Rule.Lifecycle) { $Rule.Lifecycle } else { 'Stable' })

@@ -290,7 +290,7 @@
             EamDashboard: { ResolveLinkedIdentityObjectIds: true },
             PrivilegedAssets: { ResolveRelatedObjectIds: true },
             ClassificationExplorer: { GenerateChangeHistory: false },
-            TenantGovernanceSnapshot: { EnableTenantGovernanceSnapshot: tenantGovernanceEnabled, ResourcesToInclude: getTenantGovernanceResources(), SnapshotDisplayNamePrefix: "EntraOps TG", SnapshotResourceFileNaming: "ResourceId", PendingJobMaxAgeInHours: 24, SnapshotScheduledTrigger: tenantGovernanceEnabled, SnapshotScheduledCron: "0 6 * * *", SnapshotScheduledCronComplete: "0 7 * * *", SnapshotScheduledCronCompleteRetry1: "30 7 * * *", SnapshotScheduledCronCompleteRetry2: "0 8 * * *" }
+            TenantGovernanceSnapshot: { EnableTenantGovernanceSnapshot: tenantGovernanceEnabled, ResourcesToInclude: getTenantGovernanceResources(), SnapshotDisplayNamePrefix: "EntraOps TG", SnapshotResourceFileNaming: "ResourceId", PendingJobMaxAgeInHours: 24, MonthlyResourceQuota: 20000, SnapshotScheduledTrigger: tenantGovernanceEnabled, SnapshotScheduledCron: "0 6 * * *", SnapshotScheduledCronComplete: "0 7 * * *", SnapshotScheduledCronCompleteRetry1: "30 7 * * *", SnapshotScheduledCronCompleteRetry2: "0 8 * * *" }
         };
     }
 

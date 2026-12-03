@@ -564,7 +564,9 @@ function Invoke-EntraOpsTenantGovernanceFindingRule {
                     if (-not $Hit) { $Hit = & $Resolve $Name $false }
                     $Label = if ($Hit -and "$($Hit.displayName)" -and "$($Hit.displayName)" -ne $Name) { "'$($Hit.displayName)' ($Name)" } else { "'$Name'" }
                     $Hint = if ($EmergencyAccess.Count -gt 0) { "If it is an emergency access account or group, add it to Findings.EmergencyAccessAccounts." } else { "If it is your emergency access account or group, set Findings.EmergencyAccessAccounts." }
-                    [pscustomobject]@{ NoteOnly = $true; Note = "$($Single[0].Count) of $($FailedExclusions.Count) policies with a reported exclusion only exclude $Label. $Hint" }
+                    # The policies count as policies here, but as one result above when they were collapsed into one.
+                    $CountNote = if ($Single[0].Count -ge 3) { " They are one result of this rule, so the affected instances count these $($Single[0].Count) policies once." } else { '' }
+                    [pscustomobject]@{ NoteOnly = $true; Note = "$($Single[0].Count) of $($FailedExclusions.Count) policies with a reported exclusion only exclude $Label.$CountNote $Hint" }
                 }
             }
         }

@@ -4,9 +4,11 @@
 
 .DESCRIPTION
     Microsoft Graph Tenant Configuration Management (UTCM) extracts at most 20,000 resources per tenant and month,
-    cumulative across all snapshots (API limits of the UTCM API overview, Microsoft Learn, updated 2026-03-27). A
-    snapshot uses as much of it as it extracts resources, so the monthly use is the resources of one snapshot times
-    the snapshots of a month.
+    cumulative across all snapshots (API limits of the UTCM API overview, Microsoft Learn, updated 2026-03-27), with
+    Microsoft Entra ID P1 or P2; each Microsoft Entra ID Governance license adds 35 resources a month (Tenant Governance
+    licensing, Microsoft Learn, updated 2026-11-11). TenantGovernanceSnapshot.MonthlyResourceQuota sets the quota of the
+    tenant. A snapshot uses as much of it as it extracts resources, so the monthly use is the resources of one snapshot
+    times the snapshots of a month.
 
     The snapshots of a month come from the schedule (TenantGovernanceSnapshot.SnapshotScheduledCron, by default
     '0 6 * * *', one a day): the minute and hour fields give the snapshots of a day, the day-of-month and day-of-week
@@ -25,7 +27,7 @@
     The schedule of the snapshots (TenantGovernanceSnapshot.SnapshotScheduledCron). Empty: the default daily schedule.
 
 .PARAMETER MonthlyQuota
-    The resources UTCM extracts per tenant and month. Default: 20000.
+    The resources UTCM extracts per tenant and month (TenantGovernanceSnapshot.MonthlyResourceQuota). Default: 20000.
 #>
 function Get-EntraOpsTenantGovernanceQuotaEstimate {
     [CmdletBinding()]
