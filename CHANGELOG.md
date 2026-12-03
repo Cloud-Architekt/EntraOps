@@ -14,6 +14,7 @@ All essential changes on EntraOps will be documented in this changelog.
 
 ### Fixed
 - **`EO.4003`**: the note on policies with the same single exclusion no longer seems to contradict the number of results.
+- **Data gaps of the Tenant Governance snapshot**: a rule names only the export errors and outdated resource types it reads (PIM rules no longer list Conditional Access errors, and vice versa).
 
 ## [1.2.0] - 2026-12-02
 
