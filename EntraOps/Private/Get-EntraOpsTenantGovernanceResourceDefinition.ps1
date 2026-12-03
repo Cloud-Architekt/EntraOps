@@ -128,8 +128,9 @@ function Get-EntraOpsTenantGovernanceResourceDefinition {
     # Default identity, access, Intune and compliance resources for tenant governance reporting.
     # Not in the default set: the directory objects (user, group, servicePrincipal, application) and the access packages,
     # catalogs and catalog resources, which have many resources, and microsoft.entra.roleEligibilityScheduleRequest: it has
-    # one resource per eligible role assignment, so it grows with the tenant and counts against the UTCM quota of 20,000
-    # extracted resources per tenant and month, while no finding rule or report reads it (the Privileged EAM data has
+    # one resource per eligible role assignment, so it grows with the tenant and counts against the monthly UTCM quota
+    # (TenantGovernanceSnapshot.MonthlyResourceQuota, 20,000 extracted resources per tenant without Entra ID Governance
+    # licenses), while no finding rule or report reads it (the Privileged EAM data has
     # the eligible assignments, and the Privilege History their changes). Add it to ResourcesToInclude for its changes
     # in the Configuration Analyzer.
     $DefaultResources = @(

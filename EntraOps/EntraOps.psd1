@@ -10,7 +10,7 @@
     RootModule           = 'EntraOps.psm1'
 
     # Version number of this module.
-    ModuleVersion        = '1.2.0'
+    ModuleVersion        = '1.2.1'
 
     # Supported PSEditions
     CompatiblePSEditions = 'Core'
@@ -237,7 +237,7 @@
             IconUri      = 'https://www.entraops.com/entraops_icon.png'
 
             # ReleaseNotes of this module
-            ReleaseNotes = 'Adds EntraOps finding rules (Get-EntraOpsFindingRule, Invoke-EntraOpsFindingEvaluation, Save-EntraOpsFindingJson) with finding exceptions, the Privileged Assets Findings view and the EntraOps Maester Pack (Install-MtPack Cloud-Architekt/EntraOps-MaesterPack); a complete first assessment in one cmdlet (Invoke-EntraOpsAssessment) with a progress checklist; collection of an existing Tenant Governance snapshot job (-SnapshotJobId) and a UTCM quota estimate; the origin of privileged objects (cross-tenant synchronization, B2B, application type); reporting content that matches the module version; sign-in scoped to the PowerShell process. Upgrade: grant the Microsoft Graph permission Group-XTenantIdentitySync.Read.All, add the columns OriginType, OriginTenantId and OriginId to PrivilegedEAM_CL and its data collection rule, and update to Az.Accounts 5.4.0, Az.Resources 9.1.0 and Microsoft.Graph.Authentication 2.41.2 (Install-EntraOpsAllRequiredModules). Full changelog: https://github.com/Cloud-Architekt/EntraOps/blob/main/CHANGELOG.md'
+            ReleaseNotes = 'Adds MITRE ATT&CK, NIST SP 800-53, license and related product mappings to the finding rules and the EntraOps Maester Pack; makes the monthly Tenant Governance snapshot quota configurable (TenantGovernanceSnapshot.MonthlyResourceQuota); changes the severity of EO.3006, EO.3008 and EO.4009. Full changelog: https://github.com/Cloud-Architekt/EntraOps/blob/main/CHANGELOG.md'
 
         } # End of PSData hashtable
 

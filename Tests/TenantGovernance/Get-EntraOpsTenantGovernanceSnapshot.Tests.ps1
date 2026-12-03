@@ -111,6 +111,43 @@ Describe 'Save-EntraOpsTenantGovernanceSnapshotJson configuration fallback' {
         $Manifest.QuotaEstimate.MonthlyResourceCount | Should -Be 24800
         $Manifest.QuotaEstimate.AtRisk | Should -BeTrue
         (@($Warnings) -join "`n") | Should -Match "This snapshot extracted 200 resource\(s\); at the schedule of SnapshotScheduledCron \('0 \*/6 \* \* \*', about 124 snapshot\(s\) a month\) that is about 24,800 of the 20,000 resources"
+        (@($Warnings) -join "`n") | Should -Match 'set its quota in TenantGovernanceSnapshot\.MonthlyResourceQuota'
+    }
+
+    It 'compares the monthly use with the quota of <Source>' -ForEach @(
+        # 24,800 of 31,500 resources (300 Microsoft Entra ID Governance licenses) is 79 %: no warning.
+        @{ Source = 'the configuration'; Configured = 31500; Parameter = $null; Expected = 31500; AtRisk = $false }
+        @{ Source = 'the parameter over the configuration'; Configured = 31500; Parameter = 25000; Expected = 25000; AtRisk = $true }
+    ) {
+        $Type = 'microsoft.entra.namedlocationpolicy'
+        $Global:EntraOpsConfig.TenantGovernanceSnapshot.SnapshotScheduledCron = '0 */6 * * *'
+        $Global:EntraOpsConfig.TenantGovernanceSnapshot.MonthlyResourceQuota = $Configured
+        Mock Get-EntraOpsTenantGovernanceSnapshot {
+            [PSCustomObject]@{
+                SnapshotId = 'job-quota-licensed'; Status = 'Completed'; SnapshotJobStatus = 'succeeded'
+                DisplayName = 'Test Snapshot'; CreatedDateTime = '2026-09-24T06:00:00Z'
+                ResourcesToInclude = @($Type); ResourceCount = 200
+                Resources = @([PSCustomObject]@{ resourceType = $Type; displayName = 'AADNamedLocationPolicy-Office'; properties = [PSCustomObject]@{ Id = 'location-1' } })
+            }
+        }
+        $QuotaParameter = if ($null -ne $Parameter) { @{ MonthlyResourceQuota = $Parameter } } else { @{} }
+
+        Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $script:ExportFolder -SkipPrerequisiteCheck @QuotaParameter -WarningVariable Warnings -WarningAction SilentlyContinue | Out-Null
+
+        $Manifest = Get-Content -LiteralPath (Join-Path $script:ExportFolder '.SnapshotManifest.json') -Raw | ConvertFrom-Json
+        $Manifest.QuotaEstimate.MonthlyQuota | Should -Be $Expected
+        $Manifest.QuotaEstimate.AtRisk | Should -Be $AtRisk
+        @($Warnings | Where-Object { "$_" -like '*resources Microsoft Graph extracts per tenant and month*' }).Count | Should -Be ([int]$AtRisk)
+        # The warning names the quota it compared with.
+        if ($AtRisk) { (@($Warnings) -join "`n") | Should -Match "about 24,800 of the $(([double]$Expected).ToString('N0', [cultureinfo]::InvariantCulture)) resources" }
+    }
+
+    It 'rejects a MonthlyResourceQuota of the configuration that is not a positive whole number (<Value>)' -ForEach @(
+        @{ Value = 0 }
+        @{ Value = 'unlimited' }
+    ) {
+        $Global:EntraOpsConfig.TenantGovernanceSnapshot.MonthlyResourceQuota = $Value
+        { Save-EntraOpsTenantGovernanceSnapshotJson -ExportFolder $script:ExportFolder -Operation Start -SkipPrerequisiteCheck } | Should -Throw "Invalid TenantGovernanceSnapshot.MonthlyResourceQuota '$Value'*35 for each Microsoft Entra ID Governance license*"
     }
 
     It 'counts a schedule without SnapshotScheduledCron as daily and does not warn below 80 %' {

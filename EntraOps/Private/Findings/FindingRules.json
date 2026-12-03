@@ -67,6 +67,17 @@
       "Severity": "Critical",
       "Feature": "roles",
       "ResourceType": "RoleAssignment",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "T1078.004",
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "TierBoundaries",
       "References": [
         {
@@ -101,6 +112,17 @@
       "Severity": "High",
       "Feature": "roles",
       "ResourceType": "RoleAssignment",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "T1078.004",
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "TierBoundaries",
       "References": [
         {
@@ -135,6 +157,17 @@
       "Severity": "High",
       "Feature": "roles",
       "ResourceType": "PrivilegedObject",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "T1078.004",
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "TierBoundaries",
       "References": [
         {
@@ -164,11 +197,19 @@
       "Remediation": "1. Review the owners in the result and the evidence (RelatedObjectNames, RelatedObjectIds).\n2. Remove the owners that do not need to manage the object, and manage it with a role of its tier instead (for example Cloud Application Administrator scoped to the application, eligible in PIM).\n3. If an owner is needed, use an account classified at the tier of the object.",
       "Effort": "Low",
       "EffortDescription": "Removing an owner is a single change per object.",
-      "UserImpact": "Low",
-      "UserImpactDescription": "Former owners lose self-service management and use a scoped role instead.",
+      "UserImpact": "Medium",
+      "UserImpactDescription": "Former owners lose self-service credential and configuration management, which can break automation such as secret rotation until it uses a scoped, eligible role or a CI/CD workflow.",
       "Severity": "High",
       "Feature": "roles",
       "ResourceType": "PrivilegedObject",
+      "Mitre": [
+        "T1098.001",
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "TierBoundaries",
       "References": [
         {
@@ -198,11 +239,19 @@
       "Remediation": "1. Remove this object from the owners of the more privileged object (RelatedObjectIds).\n2. If the ownership is needed, classify this object at the tier of the owned object and protect it accordingly.",
       "Effort": "Low",
       "EffortDescription": "Removing an owner is a single change per object.",
-      "UserImpact": "Low",
-      "UserImpactDescription": "The owner loses self-service management of the more privileged object.",
+      "UserImpact": "Medium",
+      "UserImpactDescription": "The owner loses self-service credential and configuration management of the more privileged object, which can break automation that relies on it.",
       "Severity": "High",
       "Feature": "roles",
       "ResourceType": "PrivilegedObject",
+      "Mitre": [
+        "T1098.001",
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "TierBoundaries",
       "References": [
         {
@@ -237,6 +286,13 @@
       "Severity": "High",
       "Feature": "roles",
       "ResourceType": "RoleAssignment",
+      "Mitre": [
+        "T1098"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "TierBoundaries",
       "References": [
         {
@@ -271,6 +327,13 @@
       "Severity": "Medium",
       "Feature": "agent-identities",
       "ResourceType": "Agent",
+      "Mitre": [
+        "T1098.001",
+        "T1078.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "TierBoundaries",
       "References": [
         {
@@ -305,6 +368,17 @@
       "Severity": "Medium",
       "Feature": "privileged-identity-management",
       "ResourceType": "DirectoryRole",
+      "Mitre": [
+        "T1548.005"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "TierBoundaries",
       "References": [
         {
@@ -339,6 +413,17 @@
       "Severity": "Medium",
       "Feature": "identity-governance",
       "ResourceType": "AccessPackage",
+      "Mitre": [
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "TierBoundaries",
       "References": [
         {
@@ -368,6 +453,17 @@
       "Severity": "Medium",
       "Feature": "identity-governance",
       "ResourceType": "AccessPackage",
+      "Mitre": [
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "TierBoundaries",
       "References": [
         {
@@ -397,6 +493,16 @@
       "Severity": "Medium",
       "Feature": "roles",
       "ResourceType": "PrivilegedObject",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "None"
+      ],
+      "Control": [
+        "nist-800-53-r5:RA-2",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "Classification",
       "References": [
         {
@@ -436,6 +542,16 @@
       "Severity": "Medium",
       "Feature": "roles",
       "ResourceType": "RoleAssignment",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "None"
+      ],
+      "Control": [
+        "nist-800-53-r5:RA-2",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "Classification",
       "References": [
         {
@@ -465,6 +581,16 @@
       "Severity": "Medium",
       "Feature": "privileged-identity-management",
       "ResourceType": "DirectoryRole",
+      "Mitre": [
+        "None"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "Classification",
       "References": [
         {
@@ -500,6 +626,16 @@
       "Investigate": true,
       "Feature": "roles",
       "ResourceType": "RoleDefinition",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:RA-2",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "Classification",
       "References": [
         {
@@ -530,6 +666,16 @@
       "Investigate": true,
       "Feature": "identity-governance",
       "ResourceType": "Group",
+      "Mitre": [
+        "None"
+      ],
+      "Control": [
+        "nist-800-53-r5:RA-2"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "Classification",
       "References": [
         {
@@ -545,7 +691,7 @@
       "Area": "PrivilegedEAM",
       "Title": "Permanent Control Plane role assignment",
       "CheckTitle": "Control Plane roles of Entra ID and Azure are assigned to users only as eligible.",
-      "Description": "A user holds a Control Plane role of Entra ID or Azure through a permanent (active) direct assignment instead of an eligible assignment in Privileged Identity Management. Standing access is usable at any time without activation, MFA, approval or justification, and is the main target of credential and token theft. PIM activations and time-bound active assignments are not reported, nor is delegated access of Tenant Governance (granted by the managing tenant). Emergency access accounts of Findings.EmergencyAccessAccounts (object ID or user principal name of the account; display names and groups in the setting don't exclude anyone here) are expected here and not reported; the reason of the rule names them.",
+      "Description": "A user holds a Control Plane role of Entra ID or Azure through a permanent (active) direct assignment instead of an eligible assignment in Privileged Identity Management. Standing access is usable at any time without activation, MFA, approval or justification, and is the main target of credential and token theft. PIM activations and time-bound active assignments are not reported, nor is delegated access of Tenant Governance (granted by the managing tenant). Emergency access accounts of Findings.EmergencyAccessAccounts (object ID or user principal name of the account; display names and groups in the setting don't exclude anyone here) are expected here and not reported; the reason of the rule names them. Without the setting, the reason names the users with a permanent Global Administrator assignment, the usual emergency access accounts, to add to the setting.",
       "Remediation": "1. Create an eligible assignment for the user in PIM (Microsoft Entra roles or Azure resources).\n2. Remove the active assignment.\n3. Keep permanent assignments only for monitored emergency access accounts.",
       "Effort": "Low",
       "EffortDescription": "Converting an assignment to eligible is one change per assignment.",
@@ -554,6 +700,16 @@
       "Severity": "High",
       "Feature": "privileged-identity-management",
       "ResourceType": "User",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "T1078.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2(6)",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "JustInTimeAccess",
       "Parameters": [
         {
@@ -595,6 +751,16 @@
       "Severity": "High",
       "Feature": "privileged-identity-management",
       "ResourceType": "Group",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "T1078.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2(6)",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "JustInTimeAccess",
       "References": [
         {
@@ -624,6 +790,13 @@
       "Severity": "High",
       "Feature": "access-management",
       "ResourceType": "RoleAssignment",
+      "Mitre": [
+        "T1078.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2(6)",
+        "nist-800-53-r5:AC-6"
+      ],
       "Product": "azure",
       "Category": "JustInTimeAccess",
       "References": [
@@ -665,6 +838,16 @@
       "Investigate": true,
       "Feature": "privileged-identity-management",
       "ResourceType": "DirectoryRole",
+      "Mitre": [
+        "T1078.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2(6)"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "JustInTimeAccess",
       "References": [
         {
@@ -699,6 +882,16 @@
       "Severity": "Medium",
       "Feature": "privileged-identity-management",
       "ResourceType": "DirectoryRole",
+      "Mitre": [
+        "T1078.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2(6)"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "JustInTimeAccess",
       "References": [
         {
@@ -724,15 +917,26 @@
       "Area": "PimRequestFlow",
       "Title": "Privileged role can be activated without MFA",
       "CheckTitle": "Activation of Control and Management Plane roles requires MFA or an authentication context.",
-      "Description": "A Control or Management Plane role can be activated without multifactor authentication ('Azure MFA' in the role setting, Graph rule Enablement_EndUser_Assignment) and without an authentication context. The activation then relies on the existing session: a stolen session or token can activate the role. The MFA option only requires an MFA claim in the existing token; only an authentication context with a Conditional Access policy can require a fresh, phishing-resistant sign-in. Roles that require an authentication context are not reported, unless no enabled Conditional Access policy of the Tenant Governance snapshot targets that context (report-only policies do not count): such a context enforces nothing. Whether the policy applies to every holder of the role is not evaluated. The tier of a role is the most privileged of its classification and of its current assignments, as the setting applies to every assignment of the role at any scope; only a role definition overwrite of the tenant can lower it. Control Plane roles are always evaluated; Management Plane roles only when they have a current eligible or active assignment in the Privileged EAM data. Built-in roles that cannot be assigned (for example User or Guest User) are not evaluated. The PIM settings of Microsoft Entra roles are evaluated; those of Azure roles and PIM for Groups are not.",
-      "Remediation": "In Microsoft Entra admin center > ID Governance > Privileged Identity Management > Microsoft Entra roles > Settings > the role > Activation, require a Conditional Access authentication context whose policy requires phishing-resistant authentication (preferred), or require multifactor authentication ('Azure MFA').",
+      "Description": "A Control or Management Plane role can be activated without multifactor authentication ('Azure MFA' in the role setting, Graph rule Enablement_EndUser_Assignment) and without an authentication context. The activation then relies on the existing session: a stolen session or token can activate the role. The MFA option only requires an MFA claim in the existing token; only an authentication context with a Conditional Access policy can require a fresh, phishing-resistant sign-in. When a Conditional Access policy already requires MFA for every holder of the role, the MFA option adds little: the token already has the claim, and the result is mainly a reminder to require an authentication context (EO.3009). Roles that require an authentication context are not reported, unless no enabled Conditional Access policy of the Tenant Governance snapshot targets that context (report-only policies do not count): such a context enforces nothing. Whether the policy applies to every holder of the role is not evaluated. The tier of a role is the most privileged of its classification and of its current assignments, as the setting applies to every assignment of the role at any scope; only a role definition overwrite of the tenant can lower it. Control Plane roles are always evaluated; Management Plane roles only when they have a current eligible or active assignment in the Privileged EAM data. Built-in roles that cannot be assigned (for example User or Guest User) are not evaluated. The PIM settings of Microsoft Entra roles are evaluated; those of Azure roles and PIM for Groups are not.",
+      "Remediation": "In Microsoft Entra admin center > ID Governance > Privileged Identity Management > Microsoft Entra roles > Settings > the role > Activation, require a Conditional Access authentication context whose policy requires phishing-resistant authentication (preferred), or require multifactor authentication ('Azure MFA'). If a Conditional Access policy already requires MFA for every holder of the role and an authentication context is not planned yet, accept the result with a finding exception.",
       "Effort": "Low",
       "EffortDescription": "One setting per role.",
       "UserImpact": "Low",
       "UserImpactDescription": "Administrators authenticate again when they activate the role.",
-      "Severity": "High",
+      "Severity": "Medium",
       "Feature": "privileged-identity-management",
       "ResourceType": "DirectoryRole",
+      "Mitre": [
+        "T1548.005",
+        "T1078.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:IA-2(1)"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "JustInTimeAccess",
       "References": [
         {
@@ -773,6 +977,17 @@
       "Investigate": true,
       "Feature": "privileged-identity-management",
       "ResourceType": "DirectoryRole",
+      "Mitre": [
+        "T1548.005"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2(6)",
+        "nist-800-53-r5:AC-5"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "JustInTimeAccess",
       "References": [
         {
@@ -798,15 +1013,25 @@
       "Area": "PimRequestFlow",
       "Title": "Privileged role can be assigned as active without MFA",
       "CheckTitle": "Active assignments of Control and Management Plane roles require MFA.",
-      "Description": "Active assignments of a Control or Management Plane role can be created without multifactor authentication at assignment time ('Require Multi-Factor Authentication on active assignment' is off, Graph rule Enablement_Admin_Assignment). A hijacked administrator session can grant active access without authenticating again. The tier of a role is the most privileged of its classification and of its current assignments, as the setting applies to every assignment of the role at any scope; only a role definition overwrite of the tenant can lower it. Control Plane roles are always evaluated; Management Plane roles only when they have a current eligible or active assignment in the Privileged EAM data. Built-in roles that cannot be assigned (for example User or Guest User) are not evaluated. The PIM settings of Microsoft Entra roles are evaluated; those of Azure roles and PIM for Groups are not.",
+      "Description": "Active assignments of a Control or Management Plane role can be created without multifactor authentication at assignment time ('Require Multi-Factor Authentication on active assignment' is off, Graph rule Enablement_Admin_Assignment). A hijacked administrator session can grant active access without authenticating again. The setting only requires an MFA claim in the token of the administrator, which a Conditional Access policy that requires MFA for administrators already provides, and the administrator needs the right to assign the role in the first place. The tier of a role is the most privileged of its classification and of its current assignments, as the setting applies to every assignment of the role at any scope; only a role definition overwrite of the tenant can lower it. Control Plane roles are always evaluated; Management Plane roles only when they have a current eligible or active assignment in the Privileged EAM data. Built-in roles that cannot be assigned (for example User or Guest User) are not evaluated. The PIM settings of Microsoft Entra roles are evaluated; those of Azure roles and PIM for Groups are not.",
       "Remediation": "In Microsoft Entra admin center > ID Governance > Privileged Identity Management > Microsoft Entra roles > Settings > the role > Assignment, turn on 'Require Multi-Factor Authentication on active assignment'.",
       "Effort": "Low",
       "EffortDescription": "One setting per role.",
       "UserImpact": "Low",
       "UserImpactDescription": "Only administrators who create active assignments authenticate again.",
-      "Severity": "Medium",
+      "Severity": "Low",
       "Feature": "privileged-identity-management",
       "ResourceType": "DirectoryRole",
+      "Mitre": [
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:IA-2(1)"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "JustInTimeAccess",
       "References": [
         {
@@ -841,6 +1066,18 @@
       "Severity": "Medium",
       "Feature": "privileged-identity-management",
       "ResourceType": "DirectoryRole",
+      "Mitre": [
+        "T1548.005",
+        "T1078.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:IA-2(1)",
+        "nist-800-53-r5:AC-2(11)"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "JustInTimeAccess",
       "References": [
         {
@@ -875,6 +1112,17 @@
       "Severity": "Medium",
       "Feature": "privileged-identity-management",
       "ResourceType": "DirectoryRole",
+      "Mitre": [
+        "T1548.005"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2(6)",
+        "nist-800-53-r5:AC-5"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "JustInTimeAccess",
       "References": [
         {
@@ -909,6 +1157,16 @@
       "Severity": "Medium",
       "Feature": "privileged-identity-management",
       "ResourceType": "DirectoryRole",
+      "Mitre": [
+        "T1548.005"
+      ],
+      "Control": [
+        "nist-800-53-r5:IA-2(1)"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "JustInTimeAccess",
       "References": [
         {
@@ -938,6 +1196,16 @@
       "Severity": "Medium",
       "Feature": "privileged-identity-management",
       "ResourceType": "DirectoryRole",
+      "Mitre": [
+        "T1078.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2(6)"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "JustInTimeAccess",
       "Parameters": [
         {
@@ -979,6 +1247,16 @@
       "Severity": "Medium",
       "Feature": "privileged-identity-management",
       "ResourceType": "DirectoryRole",
+      "Mitre": [
+        "T1548.005"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2(6)"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "JustInTimeAccess",
       "Parameters": [
         {
@@ -1020,6 +1298,17 @@
       "Severity": "Medium",
       "Feature": "privileged-identity-management",
       "ResourceType": "DirectoryRole",
+      "Mitre": [
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2(4)",
+        "nist-800-53-r5:SI-4"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "JustInTimeAccess",
       "References": [
         {
@@ -1054,6 +1343,13 @@
       "Severity": "High",
       "Feature": "hybrid-identity",
       "ResourceType": "PrivilegedObject",
+      "Mitre": [
+        "T1078.002",
+        "T1556.007"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-6(5)"
+      ],
       "Category": "AccountProtection",
       "References": [
         {
@@ -1083,6 +1379,17 @@
       "Severity": "High",
       "Feature": "external-identities",
       "ResourceType": "User",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "T1078.004",
+        "T1199"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2",
+        "nist-800-53-r5:AC-6(5)"
+      ],
       "Category": "AccountProtection",
       "Parameters": [
         {
@@ -1132,6 +1439,17 @@
       "Severity": "High",
       "Feature": "conditional-access",
       "ResourceType": "ConditionalAccessPolicy",
+      "Mitre": [
+        "T1556.009",
+        "T1078.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2(11)",
+        "nist-800-53-r5:IA-2(1)"
+      ],
+      "License": [
+        "AAD_PREMIUM"
+      ],
       "Category": "AccountProtection",
       "Parameters": [
         {
@@ -1173,6 +1491,13 @@
       "Severity": "High",
       "Feature": "groups",
       "ResourceType": "Group",
+      "Mitre": [
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6(5)"
+      ],
       "Category": "AccountProtection",
       "References": [
         {
@@ -1207,6 +1532,13 @@
       "Severity": "Medium",
       "Feature": "roles",
       "ResourceType": "PrivilegedObject",
+      "Mitre": [
+        "T1098"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6(5)"
+      ],
       "Category": "AccountProtection",
       "References": [
         {
@@ -1241,6 +1573,13 @@
       "Severity": "Medium",
       "Feature": "hybrid-identity",
       "ResourceType": "PrivilegedObject",
+      "Mitre": [
+        "T1078.002",
+        "T1556.007"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-6(5)"
+      ],
       "Category": "AccountProtection",
       "References": [
         {
@@ -1270,6 +1609,14 @@
       "Severity": "Medium",
       "Feature": "devices",
       "ResourceType": "User",
+      "Mitre": [
+        "T1539",
+        "T1550.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:SC-7(15)",
+        "nist-800-53-r5:AC-6(5)"
+      ],
       "Category": "AccountProtection",
       "References": [
         {
@@ -1311,6 +1658,14 @@
       "Severity": "Medium",
       "Feature": "devices",
       "ResourceType": "User",
+      "Mitre": [
+        "T1539",
+        "T1550.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:SC-7(15)",
+        "nist-800-53-r5:AC-6(5)"
+      ],
       "Category": "AccountProtection",
       "References": [
         {
@@ -1349,9 +1704,16 @@
       ],
       "UserImpact": "Low",
       "UserImpactDescription": "No change for the user.",
-      "Severity": "Low",
+      "Severity": "Medium",
       "Feature": "roles",
       "ResourceType": "User",
+      "Mitre": [
+        "None"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2",
+        "nist-800-53-r5:IA-4"
+      ],
       "Category": "AccountProtection",
       "References": [
         {
@@ -1382,6 +1744,15 @@
       "Investigate": true,
       "Feature": "external-identities",
       "ResourceType": "PrivilegedObject",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "T1199"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-20"
+      ],
       "Category": "AccountProtection",
       "Parameters": [
         {
@@ -1431,6 +1802,17 @@
       "Severity": "High",
       "Feature": "external-identities",
       "ResourceType": "PrivilegedObject",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "T1199",
+        "T1078.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-20",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "AccountProtection",
       "Parameters": [
         {
@@ -1485,6 +1867,17 @@
       "Severity": "High",
       "Feature": "applications",
       "ResourceType": "ServicePrincipal",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "T1199",
+        "T1098.001"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-20",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "WorkloadIdentities",
       "Parameters": [
         {
@@ -1539,6 +1932,17 @@
       "Severity": "High",
       "Feature": "agent-identities",
       "ResourceType": "Agent",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "T1078.004",
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-6",
+        "nist-800-53-r5:IA-9"
+      ],
       "Category": "WorkloadIdentities",
       "References": [
         {
@@ -1568,6 +1972,12 @@
       "Severity": "Medium",
       "Feature": "agent-identities",
       "ResourceType": "Agent",
+      "Mitre": [
+        "None"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2"
+      ],
       "Category": "WorkloadIdentities",
       "References": [
         {
@@ -1598,6 +2008,17 @@
       "Investigate": true,
       "Feature": "applications",
       "ResourceType": "ServicePrincipal",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "T1098.001",
+        "T1078.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-6",
+        "nist-800-53-r5:IA-9"
+      ],
       "Category": "WorkloadIdentities",
       "References": [
         {
@@ -1633,6 +2054,13 @@
       "Investigate": true,
       "Feature": "app-consent",
       "ResourceType": "ServicePrincipal",
+      "Mitre": [
+        "T1528",
+        "T1550.001"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "WorkloadIdentities",
       "References": [
         {
@@ -1667,6 +2095,17 @@
       "Severity": "High",
       "Feature": "identity-governance",
       "ResourceType": "AccessPackage",
+      "Mitre": [
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2",
+        "nist-800-53-r5:AC-5"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "AccessGovernance",
       "References": [
         {
@@ -1701,6 +2140,17 @@
       "Severity": "High",
       "Feature": "identity-governance",
       "ResourceType": "AccessPackage",
+      "Mitre": [
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2",
+        "nist-800-53-r5:AC-6"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "AccessGovernance",
       "References": [
         {
@@ -1730,6 +2180,15 @@
       "Severity": "High",
       "Feature": "identity-governance",
       "ResourceType": "AccessPackage",
+      "Mitre": [
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2"
+      ],
+      "License": [
+        "Entra_Identity_Governance"
+      ],
       "Category": "AccessGovernance",
       "References": [
         {
@@ -1754,6 +2213,15 @@
       "Severity": "Low",
       "Feature": "identity-governance",
       "ResourceType": "AccessPackage",
+      "Mitre": [
+        "None"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2"
+      ],
+      "License": [
+        "Entra_Identity_Governance"
+      ],
       "Category": "AccessGovernance",
       "References": [
         {
@@ -1778,6 +2246,16 @@
       "Severity": "Medium",
       "Feature": "identity-governance",
       "ResourceType": "AccessPackage",
+      "Mitre": [
+        "T1078.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2(2)"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "AccessGovernance",
       "References": [
         {
@@ -1800,13 +2278,24 @@
       "CheckTitle": "Access package assignment policies for Control and Management Plane resources have access reviews.",
       "Description": "An assignment policy of an access package that grants a Control or Management Plane resource has no recurring access review, so nobody confirms that the assigned users still need the privileged access. Target groups without a tier (no role assignment, Alternate Tier Level Attribute or Object Classification File entry) are not evaluated: EO.2005 reports them.",
       "Remediation": "In Microsoft Entra admin center > ID Governance > Entitlement management > Access packages > the package > Policies > Lifecycle, turn on recurring access reviews with reviewers of the resource's tier (not a self-review), and remove access when reviewers do not respond.",
-      "Effort": "Low",
-      "EffortDescription": "One setting per policy, plus reviewers.",
-      "UserImpact": "Low",
-      "UserImpactDescription": "Reviewers confirm access regularly; users without a confirmation lose it.",
+      "Effort": "Medium",
+      "EffortDescription": "Each privileged policy needs a recurring review with reviewers and fallback reviewers of the resource's tier and a decision for reviewers who do not respond.",
+      "UserImpact": "Medium",
+      "UserImpactDescription": "Reviewers confirm access regularly; users whose access is not confirmed lose it, including active administrators when a review is missed.",
       "Severity": "Medium",
       "Feature": "identity-governance",
       "ResourceType": "AccessPackage",
+      "Mitre": [
+        "T1078.004"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2",
+        "nist-800-53-r5:AC-6(7)"
+      ],
+      "License": [
+        "AAD_PREMIUM_P2",
+        "Entra_Identity_Governance"
+      ],
       "Category": "AccessGovernance",
       "References": [
         {
@@ -1836,6 +2325,13 @@
       "Severity": "High",
       "Feature": "applications",
       "ResourceType": "ServicePrincipal",
+      "Mitre": [
+        "T1098.001"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "OwnershipAndDelegation",
       "References": [
         {
@@ -1870,6 +2366,13 @@
       "Severity": "High",
       "Feature": "groups",
       "ResourceType": "Group",
+      "Mitre": [
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "OwnershipAndDelegation",
       "References": [
         {
@@ -1904,6 +2407,13 @@
       "Severity": "High",
       "Feature": "access-management",
       "ResourceType": "RoleAssignment",
+      "Mitre": [
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6"
+      ],
       "Product": "azure",
       "Category": "OwnershipAndDelegation",
       "References": [
@@ -1934,6 +2444,13 @@
       "Severity": "Medium",
       "Feature": "groups",
       "ResourceType": "RoleAssignment",
+      "Mitre": [
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2",
+        "nist-800-53-r5:AC-6"
+      ],
       "Category": "OwnershipAndDelegation",
       "References": [
         {
@@ -1968,6 +2485,16 @@
       "Severity": "Medium",
       "Feature": "roles",
       "ResourceType": "AdministrativeUnit",
+      "Mitre": [
+        "T1098"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-5",
+        "nist-800-53-r5:AC-6"
+      ],
+      "License": [
+        "AAD_PREMIUM"
+      ],
       "Category": "OwnershipAndDelegation",
       "References": [
         {
@@ -1998,6 +2525,16 @@
       "Investigate": true,
       "Feature": "roles",
       "ResourceType": "RoleAssignment",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2(4)",
+        "nist-800-53-r5:CM-3"
+      ],
       "Category": "Drift",
       "References": [
         {
@@ -2027,6 +2564,16 @@
       "Severity": "High",
       "Feature": "roles",
       "ResourceType": "RoleAssignment",
+      "RelatedProduct": [
+        "azure"
+      ],
+      "Mitre": [
+        "T1098.003"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2(4)",
+        "nist-800-53-r5:CM-3"
+      ],
       "Category": "Drift",
       "References": [
         {
@@ -2062,6 +2609,13 @@
       "Investigate": true,
       "Feature": "app-consent",
       "ResourceType": "ServicePrincipal",
+      "Mitre": [
+        "T1528"
+      ],
+      "Control": [
+        "nist-800-53-r5:AC-2(4)",
+        "nist-800-53-r5:CM-3"
+      ],
       "Category": "Drift",
       "References": [
         {

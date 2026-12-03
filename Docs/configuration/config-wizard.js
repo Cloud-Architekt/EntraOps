@@ -74,8 +74,8 @@
     // API (keys of $ResourcePermissions), TG_RESOURCES_DEFAULT is the recommended default set
     // emitted by New-EntraOpsConfigFile ($DefaultResources). The high-cardinality directory
     // object types (user/group/application/servicePrincipal/...) are selectable but NOT part
-    // of the default set - they can quickly exceed the UTCM quota of 20k captured
-    // resources/tenant/month on anything but small tenants.
+    // of the default set - they can quickly exceed the monthly UTCM quota (MonthlyResourceQuota,
+    // 20k captured resources/tenant/month without Entra ID Governance licenses) on anything but small tenants.
     var TG_RESOURCES_ALL = [
         "microsoft.entra.administrativeUnit",
         "microsoft.entra.application",
@@ -341,6 +341,7 @@
             TgSnapshotDisplayNamePrefix: "EntraOps TG",
             TgSnapshotResourceFileNaming: "ResourceId",
             TgPendingJobMaxAgeInHours: 24,
+            TgMonthlyResourceQuota: 20000,
             TgSnapshotScheduledTrigger: false,
             TgSnapshotScheduledCron: "0 6 * * *",
             TgSnapshotScheduledCronMode: null,
@@ -723,7 +724,8 @@
                         { key: "TgResourcesToInclude", label: "Resources to include", type: "resource-tree", options: TG_RESOURCES_ALL, default: TG_RESOURCES_DEFAULT, help: "Resource types captured in each snapshot. Start with a provider, then open a resource family to select its individual resource types. The recommended default covers the identity/access security posture (policies, roles, authentication methods). Directory object types (user, group, application, servicePrincipal, ...) are supported but excluded by default because they can consume the Microsoft Graph UTCM resource quota quickly. Check the current UTCM API limits before rollout, and use a weekly (or less frequent) cadence for large or high-cardinality resource sets.", usedIn: "Get-/Save-EntraOpsTenantGovernanceSnapshot, New-EntraOpsWorkloadIdentity (permission scoping)" },
                         { key: "TgSnapshotDisplayNamePrefix", label: "Snapshot display name prefix", type: "text", default: "EntraOps TG", help: "Prefix of the snapshot's display name on the Microsoft Graph side (visible in the Entra admin center). Purely cosmetic; the UTCM API only allows letters, numbers and spaces (8-32 characters) - anything else is sanitized automatically." },
                         { key: "TgSnapshotResourceFileNaming", label: "Resource file naming", type: "select", options: ["ResourceId", "DisplayName"], default: "ResourceId", help: "\"ResourceId\" is the production-safe default and names files after the immutable resource id. \"DisplayName\" is human-readable but a rename changes the file path." },
-                        { key: "TgPendingJobMaxAgeInHours", label: "Release pending snapshot job after (hours)", type: "number", default: 24, min: 0, max: 8760, help: "A snapshot job that Microsoft Graph has not completed after this many hours is deleted and replaced by the next snapshot run, so a job that never starts can't keep the snapshot stale. 0 never releases a pending job by its age." }
+                        { key: "TgPendingJobMaxAgeInHours", label: "Release pending snapshot job after (hours)", type: "number", default: 24, min: 0, max: 8760, help: "A snapshot job that Microsoft Graph has not completed after this many hours is deleted and replaced by the next snapshot run, so a job that never starts can't keep the snapshot stale. 0 never releases a pending job by its age." },
+                        { key: "TgMonthlyResourceQuota", label: "Monthly snapshot resource quota", type: "number", default: 20000, min: 1, help: "Resources Microsoft Graph extracts into snapshots per tenant and month, across all snapshots. EntraOps warns when the schedule uses 80 % of it. 20000 with Microsoft Entra ID P1 or P2; add 35 for each Microsoft Entra ID Governance license (for example 23500 with 100 licenses)." }
                     ]
                 },
                 {
@@ -1716,6 +1718,7 @@
                 SnapshotDisplayNamePrefix: state.TgSnapshotDisplayNamePrefix,
                 SnapshotResourceFileNaming: state.TgSnapshotResourceFileNaming,
                 PendingJobMaxAgeInHours: state.TgPendingJobMaxAgeInHours === "" || state.TgPendingJobMaxAgeInHours === null || isNaN(Number(state.TgPendingJobMaxAgeInHours)) ? 24 : Number(state.TgPendingJobMaxAgeInHours),
+                MonthlyResourceQuota: state.TgMonthlyResourceQuota === "" || state.TgMonthlyResourceQuota === null || !(Number(state.TgMonthlyResourceQuota) >= 1) ? 20000 : Math.floor(Number(state.TgMonthlyResourceQuota)),
                 SnapshotScheduledTrigger: state.TgSnapshotScheduledTrigger,
                 SnapshotScheduledCron: state.TgSnapshotScheduledCron,
                 SnapshotScheduledCronComplete: state.TgSnapshotScheduledCronComplete,
@@ -2025,6 +2028,7 @@
         state.TgSnapshotDisplayNamePrefix = pick(cfg, "TenantGovernanceSnapshot.SnapshotDisplayNamePrefix", state.TgSnapshotDisplayNamePrefix);
         state.TgSnapshotResourceFileNaming = pick(cfg, "TenantGovernanceSnapshot.SnapshotResourceFileNaming", state.TgSnapshotResourceFileNaming);
         state.TgPendingJobMaxAgeInHours = pick(cfg, "TenantGovernanceSnapshot.PendingJobMaxAgeInHours", state.TgPendingJobMaxAgeInHours);
+        state.TgMonthlyResourceQuota = pick(cfg, "TenantGovernanceSnapshot.MonthlyResourceQuota", state.TgMonthlyResourceQuota);
         state.TgSnapshotScheduledTrigger = pick(cfg, "TenantGovernanceSnapshot.SnapshotScheduledTrigger", state.TgSnapshotScheduledTrigger);
         state.TgSnapshotScheduledCron = pick(cfg, "TenantGovernanceSnapshot.SnapshotScheduledCron", state.TgSnapshotScheduledCron);
         state.TgSnapshotScheduledCronComplete = pick(cfg, "TenantGovernanceSnapshot.SnapshotScheduledCronComplete", state.TgSnapshotScheduledCronComplete);

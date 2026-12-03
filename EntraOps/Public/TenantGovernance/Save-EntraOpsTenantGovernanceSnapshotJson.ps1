@@ -102,6 +102,13 @@
     TenantGovernanceSnapshot.PendingJobMaxAgeInHours of the loaded EntraOpsConfig, otherwise 24. 0 never
     releases a pending job by its age. Not applied to a job collected with -SnapshotJobId.
 
+.PARAMETER MonthlyResourceQuota
+    The resources Microsoft Graph extracts into snapshots per tenant and month, across all snapshots. The quota
+    estimate of the snapshot manifest (QuotaEstimate) compares the monthly use of the schedule with it and warns from
+    80 %. Defaults to TenantGovernanceSnapshot.MonthlyResourceQuota of the loaded EntraOpsConfig, otherwise 20000, the
+    base capacity of Microsoft Entra ID P1 and P2. Each Microsoft Entra ID Governance license adds 35 resources a month
+    (for example 23500 with 100 licenses).
+
 .PARAMETER SkipWaitForCompletion
     Deprecated compatibility alias for -Operation Start. Do not combine it with -Operation.
 
@@ -178,6 +185,10 @@ function Save-EntraOpsTenantGovernanceSnapshotJson {
         [System.Int32]$PendingJobMaxAgeInHours = 24
         ,
         [Parameter(Mandatory = $false)]
+        [ValidateRange(1, [int]::MaxValue)]
+        [System.Int32]$MonthlyResourceQuota = 20000
+        ,
+        [Parameter(Mandatory = $false)]
         [ValidatePattern('^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$')]
         [System.String]$SnapshotJobId
     )
@@ -209,6 +220,14 @@ function Save-EntraOpsTenantGovernanceSnapshotJson {
             }
             $PendingJobMaxAgeInHours = $ConfiguredMaxAge
             Write-Verbose "Using PendingJobMaxAgeInHours $PendingJobMaxAgeInHours from EntraOpsConfig"
+        }
+        if (-not $PSBoundParameters.ContainsKey('MonthlyResourceQuota') -and $null -ne $TenantGovernanceConfig.MonthlyResourceQuota -and "$($TenantGovernanceConfig.MonthlyResourceQuota)" -ne '') {
+            $ConfiguredQuota = 0
+            if (-not [int]::TryParse("$($TenantGovernanceConfig.MonthlyResourceQuota)", [ref]$ConfiguredQuota) -or $ConfiguredQuota -lt 1) {
+                throw "Invalid TenantGovernanceSnapshot.MonthlyResourceQuota '$($TenantGovernanceConfig.MonthlyResourceQuota)' in EntraOpsConfig. Use the whole number of resources Microsoft Graph extracts per tenant and month: 20000, plus 35 for each Microsoft Entra ID Governance license."
+            }
+            $MonthlyResourceQuota = $ConfiguredQuota
+            Write-Verbose "Using MonthlyResourceQuota $MonthlyResourceQuota from EntraOpsConfig"
         }
     }
     # --- Path safety: ensure ExportFolder is under the expected base directory ---
@@ -1126,11 +1145,11 @@ function Save-EntraOpsTenantGovernanceSnapshotJson {
         ErrorDetailsUnavailable          = $ParsedErrorDetails.Count -eq 0 -and $SnapshotJobStatus -eq 'partiallySuccessful'
         IsComplete                       = $ActionableErrorResourceTypes.Count -eq 0 -and ($SnapshotJobStatus -in @('completed', 'succeeded') -or ($SnapshotJobStatus -eq 'partiallySuccessful' -and $KnownLimitationResourceTypes.Count -gt 0))
     }
-    # The share of the monthly UTCM quota (20,000 extracted resources per tenant, across all snapshots) that the
-    # snapshots of the schedule use: the Configuration Analyzer data and the data gaps of the findings name it.
+    # The share of the monthly UTCM quota (MonthlyResourceQuota extracted resources per tenant, across all snapshots)
+    # that the snapshots of the schedule use: the Configuration Analyzer data and the data gaps of the findings name it.
     # The configuration is a parsed JSON object or a hashtable: read the setting like the Configuration Analyzer does.
     $QuotaCron = if ($null -ne $TenantGovernanceConfig) { "$($TenantGovernanceConfig.SnapshotScheduledCron)" } else { '' }
-    $QuotaEstimate = Get-EntraOpsTenantGovernanceQuotaEstimate -ExtractedResourceCount ([int]$Snapshot.ResourceCount) -SnapshotScheduledCron $QuotaCron
+    $QuotaEstimate = Get-EntraOpsTenantGovernanceQuotaEstimate -ExtractedResourceCount ([int]$Snapshot.ResourceCount) -SnapshotScheduledCron $QuotaCron -MonthlyQuota $MonthlyResourceQuota
     $SnapshotManifest['QuotaEstimate'] = [ordered]@{
         ExtractedResourceCount = $QuotaEstimate.ExtractedResourceCount
         SnapshotScheduledCron  = $QuotaEstimate.SnapshotScheduledCron
@@ -1142,7 +1161,7 @@ function Save-EntraOpsTenantGovernanceSnapshotJson {
     $SnapshotManifest | ConvertTo-Json -Depth 10 | Set-Content -Path $LastAttemptManifestFilePath -Encoding utf8
     $SnapshotManifest | ConvertTo-Json -Depth 10 | Set-Content -Path $SnapshotManifestFilePath -Encoding utf8
     if ($QuotaEstimate.AtRisk) {
-        Write-Warning "$($QuotaEstimate.Message) When the quota is used up, Microsoft Graph creates no snapshot until the next month. Remove resource types with many resources from TenantGovernanceSnapshot.ResourcesToInclude, or take snapshots less often (SnapshotScheduledCron, for example weekly)."
+        Write-Warning "$($QuotaEstimate.Message) When the quota is used up, Microsoft Graph creates no snapshot until the next month. Remove resource types with many resources from TenantGovernanceSnapshot.ResourcesToInclude, or take snapshots less often (SnapshotScheduledCron, for example weekly). If the tenant has Microsoft Entra ID Governance licenses (35 more resources a month each), set its quota in TenantGovernanceSnapshot.MonthlyResourceQuota."
     }
 
     foreach ($TemporaryFolder in @($StagingFolder, $BackupFolder)) {

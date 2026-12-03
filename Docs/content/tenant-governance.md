@@ -164,6 +164,7 @@ snapshots, and the warning of a partial snapshot names each stale type with that
 | `SnapshotDisplayNamePrefix`           | Cosmetic UTCM snapshot name prefix.                                                                                    |
 | `SnapshotResourceFileNaming`          | `ResourceId` (new-config default) for stable paths across renames, or `DisplayName` for readable paths.                |
 | `PendingJobMaxAgeInHours`             | Releases a pending snapshot job that Microsoft Graph hasn't completed after this many hours. Default: `24`; `0` never. |
+| `MonthlyResourceQuota`                | Resources Microsoft Graph extracts per tenant and month, for the [quota estimate](#snapshot-quota). Default: `20000`.  |
 | `SnapshotScheduledTrigger`            | Enables or disables every scheduled snapshot run. Disabled by default and ignored while the master switch is disabled. |
 | `SnapshotScheduledCron`               | Starts the UTCM snapshot job without waiting. Default: `0 6 * * *` (06:00 UTC daily).                                  |
 | `SnapshotScheduledCronComplete`       | First one-shot collection attempt. Default: `0 7 * * *` (07:00 UTC daily).                                             |
@@ -172,16 +173,21 @@ snapshots, and the warning of a partial snapshot names each stale type with that
 
 ### Snapshot quota
 
-UTCM extracts at most **20,000 resources per tenant and month**, cumulative across all snapshots; it keeps a
+UTCM extracts at most **20,000 resources per tenant and month** with Microsoft Entra ID P1 or P2, cumulative across
+all snapshots; each **Microsoft Entra ID Governance** license adds 35 resources a month (for example 23,500 with 100
+licenses, see [Tenant Governance licensing](https://learn.microsoft.com/entra/id-governance/tenant-governance/licensing#configuration-management)).
+Set the quota of the tenant in `TenantGovernanceSnapshot.MonthlyResourceQuota` (default `20000`), so the estimate
+below compares the snapshots with it. UTCM keeps a
 snapshot for seven days and shows at most 12 snapshot jobs (EntraOps deletes a job once it has collected it). The
 figures are set by the service and change independently of EntraOps: check the current
 [Microsoft Graph UTCM API limits](https://learn.microsoft.com/en-us/graph/api/resources/unified-tenant-configuration-management-api-overview?view=graph-rest-1.0#api-limits)
 before rollout.
 
 Every snapshot counts with all the resources it extracts, so the monthly use is the resources of one snapshot times
-the snapshots of a month. At the default schedule (`SnapshotScheduledCron` `0 6 * * *`, 31 snapshots a month) a
-snapshot can extract about 650 resources; snapshots outside the schedule, for example of `Invoke-EntraOpsAssessment`
-without a recent snapshot, come on top.
+the snapshots of a month. At the default schedule (`SnapshotScheduledCron` `0 6 * * *`, 31 snapshots a month) and the
+base quota of 20,000 a snapshot can extract about 650 resources; snapshots outside the schedule, for example of
+`Invoke-EntraOpsAssessment` without a recent snapshot, come on top. The percentages below are of the base quota; with
+a higher `MonthlyResourceQuota`, the estimate uses that value.
 
 | Resources of one snapshot | Daily (31 a month) | Weekly (about 4.4 a month) |
 | ------------------------- | ------------------ | -------------------------- |
@@ -203,7 +209,8 @@ the snapshot manifest. From 80 % of the quota on it warns, and the findings of t
 the data gap `TenantGovernanceQuotaRisk`. When the quota is used up, Microsoft Graph creates no snapshot until the
 next month, and the reports and findings use the last one. Remove resource types with many resources from
 `ResourcesToInclude`, or take snapshots less often, for example weekly (`0 6 * * 1`); the maximum age of a snapshot
-follows a weekly or monthly schedule (see `ConfigurationAnalyzer.MaxTenantGovernanceSnapshotAgeHours`).
+follows a weekly or monthly schedule (see `ConfigurationAnalyzer.MaxTenantGovernanceSnapshotAgeHours`). With
+Microsoft Entra ID Governance licenses, set `MonthlyResourceQuota` to the quota of the tenant first.
 
 ### Permissions and prerequisites
 
