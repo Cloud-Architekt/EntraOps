@@ -314,18 +314,23 @@ function New-EntraOpsServiceBootstrap {
             # Fail before any Entra object is created if the subscription isn't accessible in the current tenant
             Get-AzSubscription -SubscriptionId $SubscriptionId -TenantId $currentAzTenantId -ErrorAction Stop | Out-Null
         }
-        if (-not $SkipAzureResourceGroup -and $DeploymentScope -ne "Subscription" -and -not [string]::IsNullOrWhiteSpace($AzureRegion)) {
+        if (-not $SkipAzureResourceGroup -and $AzureScope -eq "ResourceGroup") {
+            $regionValidationContext = Get-AzContext
             try {
-                $location = Get-AzLocation -ErrorAction Stop | Where-Object { $_.Location -eq $AzureRegion }
+                if ($regionValidationContext.Subscription.Id -ne $SubscriptionId) {
+                    Set-AzContext -Subscription $SubscriptionId -Tenant $currentAzTenantId -ErrorAction Stop | Out-Null
+                }
+                $location = Get-AzLocation -ErrorAction Stop | Where-Object { $_.Location -eq $AzureRegion -or $_.DisplayName -eq $AzureRegion }
                 if (-not $location) {
                     throw "Azure region '$AzureRegion' is not valid."
-                }
-                if (-not @($location.Location).Contains($AzureRegion)) {
-                    throw "Azure region '$AzureRegion' is not available in the current subscription/tenant."
                 }
                 Write-Verbose "$logPrefix Validated Azure region '$AzureRegion'"
             } catch {
                 throw "$logPrefix Azure region '$AzureRegion' is invalid or unavailable before provisioning begins: $($_.Exception.Message)"
+            } finally {
+                if ($regionValidationContext -and (Get-AzContext).Subscription.Id -ne $regionValidationContext.Subscription.Id) {
+                    Set-AzContext -Context $regionValidationContext -ErrorAction SilentlyContinue | Out-Null
+                }
             }
         }
 

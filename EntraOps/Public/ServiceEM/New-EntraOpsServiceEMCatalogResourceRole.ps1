@@ -125,11 +125,9 @@ ApAssignmentManager,e2182095-804a-4656-ae11-64734e9b7ae5,*ManagementPlane-Admins
                 } catch {
                     $errorRecord = $_
                     $errorMessage = $errorRecord.Exception.Message
-                    $statusCode = $errorRecord.Exception.Data['StatusCode']
                     $errorCode = $errorRecord.Exception.Data['ErrorCode']
                     $subjectNotFound = $errorMessage -match 'SubjectNotFound' -or $errorCode -eq 'SubjectNotFound'
-                    $transientStatus = $statusCode -in @(429, 500, 502, 503, 504)
-                    if ((-not $subjectNotFound -and -not $transientStatus) -or $retryCount -ge $maxRetries) {
+                    if (-not $subjectNotFound -or $retryCount -ge $maxRetries) {
                         Write-Verbose "$logPrefix Failed to assign catalog role $($catalogRole.displayName)"
                         $assignmentFailures.Add("$($catalogRole.displayName) for $($catalogRoleParams.principalId): $errorMessage")
                         break
@@ -160,7 +158,7 @@ ApAssignmentManager,e2182095-804a-4656-ae11-64734e9b7ae5,*ManagementPlane-Admins
         if ($assignmentManagerGroup.IsDelegated) {
             Write-Verbose "$logPrefix Delegated ManagementPlane-Admins ($($assignmentManagerGroup.Id)) hold 'Access package assignment manager'; their own membership isn't part of this catalog"
         } elseif ($assignmentManagerGroup) {
-            Write-Warning "$logPrefix ManagementPlane-Admins ($($assignmentManagerGroup.Id)) hold the permanent catalog role 'Access package assignment manager' on the catalog that also contains the ManagementPlane-Admins access package. Members can directly assign that package without its approval policy. Consider using the Centralized governance model or skipping this role where appropriate."
+            Write-Warning "$logPrefix ManagementPlane-Admins ($($assignmentManagerGroup.Id)) hold the permanent catalog role 'Access package assignment manager' on the catalog that also contains their own access package: members can directly assign every access package of the catalog without approval and add further ManagementPlane admins without the approval of ControlPlane-Admins (escalation within the ManagementPlane tier). Use -EnablePimForGroups to make this permission just-in-time, or the Centralized governance model (-GovernanceModel Centralized), where ManagementPlane-Admins is a tenant-wide group that is governed outside the service catalogs."
         }
     }
 
