@@ -114,6 +114,26 @@ Describe 'Alternate Tier Level Attributes enabled per object type' {
 
         $Result.AdminTierLevelName | Should -Be 'Unclassified'
         ($Warnings -join ' ') | Should -Match "enabled for object type 'Group' but no filter expression"
+
+        Resolve-EntraOpsAlternateObjectTierLevel -ObjectType Group -Object $script:Object -AlternateObjectTierLevelAttributes $Config -WarningVariable RepeatedWarnings -WarningAction SilentlyContinue | Out-Null
+        @($RepeatedWarnings).Count | Should -Be 0
+    }
+
+    It 'warns about filter code execution once across parallel runspaces that share the session' {
+        $Session = [hashtable]::Synchronized(@{})
+        $FunctionFiles = @('Test-EntraOpsAlternateObjectTierLevelEnabled', 'Resolve-EntraOpsAlternateObjectTierLevel') |
+        ForEach-Object { "$script:TestRepositoryRoot/EntraOps/Private/$_.ps1" }
+        $Config = [pscustomobject]@{ User = [pscustomobject]@{ Enabled = $true; ControlPlane = '$Object.ObjectDisplayName -eq "Admin"' } }
+
+        $Warnings = 1..8 | ForEach-Object -ThrottleLimit 8 -Parallel {
+            foreach ($File in $using:FunctionFiles) { . $File }
+            $__EntraOpsSession = $using:Session
+            $Object = [pscustomobject]@{ ObjectId = "$_"; ObjectDisplayName = 'Admin' }
+            Resolve-EntraOpsAlternateObjectTierLevel -ObjectType User -Object $Object -AlternateObjectTierLevelAttributes $using:Config -WarningVariable ThreadWarnings -WarningAction SilentlyContinue | Out-Null
+            $ThreadWarnings | ForEach-Object { "$_" }
+        }
+
+        @($Warnings | Where-Object { $_ -like '*execute as PowerShell code*' }).Count | Should -Be 1
     }
 }
 

@@ -1,0 +1,5 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <Repository Name="PSGallery" Url="https://www.powershellgallery.com/api/v2" APIVersion="V2" Priority="50" Trusted="false" CredentialProvider="None" />
+  <Repository Name="MicrosoftArtifactRegistry" Url="https://mcr.microsoft.com/" APIVersion="ContainerRegistry" Priority="40" Trusted="true" CredentialProvider="None" />
+</configuration>

@@ -1,6 +1,12 @@
 # Change Log
 All essential changes on EntraOps will be documented in this changelog.
 
+## [1.2.2] - 2026-12-08
+
+### Fixed
+- **Required modules**: `Install-EntraOpsRequiredModule` (and `Connect-EntraOps`) import exactly the installed version that meets the EntraOps requirement. Before, the version check could pass while PowerShell loaded an older copy found earlier in `PSModulePath`. An outdated version already loaded in the session (e.g. Az.Accounts or Microsoft.Graph.Authentication) now stops with an error that asks for a new PowerShell session, instead of being used silently.
+- **Alternate Tier Level Attributes**: the warning that filter expressions execute as PowerShell code is shown once per session instead of once per parallel thread, and the warning about an enabled object type without filter expressions is shown once per object type instead of once per object.
+
 ## [1.2.1] - 2026-12-03
 
 ### Added
