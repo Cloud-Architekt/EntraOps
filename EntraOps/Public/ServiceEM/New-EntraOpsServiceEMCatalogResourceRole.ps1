@@ -141,7 +141,11 @@ ApAssignmentManager,e2182095-804a-4656-ae11-64734e9b7ae5,*ManagementPlane-Admins
                     # The request may have been accepted even if its response failed. Refresh before retrying
                     # so a successful first attempt is not submitted a second time.
                     try {
-                        $catalogAssignments = @(Invoke-EntraOpsMsGraphQuery -Method GET -Uri $catalogRolesUri -OutputType PSObject -DisableCache -ThrowOnFailure)
+                        $refreshedAssignments = @(Invoke-EntraOpsMsGraphQuery -Method GET -Uri $catalogRolesUri -OutputType PSObject -DisableCache -ThrowOnFailure)
+                        # An eventually consistent read can omit assignments already created in this run.
+                        # Keep their IDs so the final consistency check still waits for every assignment.
+                        $refreshedIds = @($refreshedAssignments | Where-Object { $_.id } | Select-Object -ExpandProperty id)
+                        $catalogAssignments = @($refreshedAssignments) + @($catalogAssignments | Where-Object { $_.id -and $_.id -notin $refreshedIds })
                         $existingAssignmentKeys = @($catalogAssignments | ForEach-Object { "$($_.PrincipalId)_$($_.RoleDefinitionId)" })
                         if ($assignmentKey -in $existingAssignmentKeys) { break }
                     } catch {

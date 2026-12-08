@@ -670,6 +670,46 @@ Describe 'ServiceEM security and consistency' {
             Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' }
         }
 
+        It 'keeps earlier successful assignments in the consistency check when a retry refresh omits them' {
+            $script:ReaderAttempts = 0
+            $script:ConsistencyReads = 0
+            Mock Invoke-EntraOpsMsGraphQuery {
+                if ($Method -eq 'POST') {
+                    $role = $Body | ConvertFrom-Json
+                    if ($role.roleDefinitionId -ne $script:OwnerRoleId) {
+                        $script:ReaderAttempts++
+                        if ($script:ReaderAttempts -eq 1) { throw 'SubjectNotFound' }
+                    }
+                    $script:RoleBodies.Add($role)
+                    $created = [pscustomobject]@{ Id = "role-$($script:CreatedRoles.Count + 1)"; PrincipalId = $role.principalId; RoleDefinitionId = $role.roleDefinitionId }
+                    $script:CreatedRoles.Add($created)
+                    return $created
+                }
+                # The refresh before retrying has not indexed the successful Owner assignment yet.
+                if ($ThrowOnFailure) { return @() }
+                if ($script:CreatedRoles.Count -eq 2) {
+                    $script:ConsistencyReads++
+                    if ($script:ConsistencyReads -eq 1) {
+                        return @($script:CreatedRoles | Where-Object RoleDefinitionId -NE $script:OwnerRoleId)
+                    }
+                }
+                return $script:CreatedRoles.ToArray()
+            }
+
+            $result = New-EntraOpsServiceEMCatalogResourceRole -ServiceGroups $script:CatalogGroups -ServiceCatalogId 'cat' 6>$null
+
+            @($result.Id | Sort-Object) | Should -Be @('role-1', 'role-2')
+            $script:RoleBodies.Count | Should -Be 2
+            $script:ConsistencyReads | Should -Be 2
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 1 -Exactly -ParameterFilter {
+                $Method -eq 'POST' -and ($Body | ConvertFrom-Json).roleDefinitionId -eq $script:OwnerRoleId
+            }
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 2 -Exactly -ParameterFilter {
+                $Method -eq 'POST' -and ($Body | ConvertFrom-Json).roleDefinitionId -ne $script:OwnerRoleId
+            }
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 1 -Exactly -ParameterFilter { $Method -eq 'GET' -and $DisableCache -and $ThrowOnFailure }
+        }
+
         It 'leaves HTTP <StatusCode> retries to the Graph wrapper' -ForEach @(429, 500, 502, 503, 504 | ForEach-Object { @{ StatusCode = $_ } }) {
             Mock Invoke-EntraOpsMsGraphQuery {
                 if ($Method -eq 'POST') {
