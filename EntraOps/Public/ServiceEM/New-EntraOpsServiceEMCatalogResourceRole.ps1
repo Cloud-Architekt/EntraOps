@@ -14,6 +14,8 @@
     reviewing are granted by the assignment policies.
 
     Idempotent: existing role assignments are detected and skipped.
+    SubjectNotFound replication delays are retried using the shared ServiceEM wait helper (up to
+    300 seconds per role), with assignments refreshed before retrying. HTTP retries remain in the Graph wrapper.
     Delegated groups are included — this function must receive the full
     $ServiceGroups collection (including synthetic delegated entries) so
     the delegated ControlPlane/ManagementPlane groups are matched correctly.
@@ -101,7 +103,6 @@ ApAssignmentManager,e2182095-804a-4656-ae11-64734e9b7ae5,*ManagementPlane-Admins
 
         Write-Verbose "$logPrefix Processing $(($catalogRoles | Measure-Object).Count) catalog resource role assignments"
         $assignmentFailures = [System.Collections.Generic.List[string]]::new()
-        $maxRetries = 4
         foreach ($catalogRole in $catalogRoles) {
             $group = $ServiceGroups | Where-Object { $_.DisplayName -like $catalogRole.filter } | Select-Object -First 1
             if (-not $group -or -not $group.Id) { continue }
@@ -115,44 +116,45 @@ ApAssignmentManager,e2182095-804a-4656-ae11-64734e9b7ae5,*ManagementPlane-Admins
             $existingAssignmentKeys = @($catalogAssignments | ForEach-Object { "$($_.PrincipalId)_$($_.RoleDefinitionId)" })
             if ($assignmentKey -in $existingAssignmentKeys) { continue }
 
-            $retryCount = 0
-            while ($true) {
-                try {
-                    $newAssignment = Invoke-EntraOpsMsGraphQuery -Method POST -Uri "/v1.0/roleManagement/entitlementManagement/roleAssignments" `
-                        -Body ($catalogRoleParams | ConvertTo-Json -Depth 6) -OutputType PSObject -ThrowOnFailure
-                    if ($newAssignment) { $catalogAssignments += $newAssignment }
-                    break
-                } catch {
-                    $errorRecord = $_
-                    $errorMessage = $errorRecord.Exception.Message
-                    $errorCode = $errorRecord.Exception.Data['ErrorCode']
-                    $subjectNotFound = $errorMessage -match 'SubjectNotFound' -or $errorCode -eq 'SubjectNotFound'
-                    if (-not $subjectNotFound -or $retryCount -ge $maxRetries) {
-                        Write-Verbose "$logPrefix Failed to assign catalog role $($catalogRole.displayName)"
-                        $assignmentFailures.Add("$($catalogRole.displayName) for $($catalogRoleParams.principalId): $errorMessage")
-                        break
+            # The helper evaluates the condition in a child scope; retain results in shared state.
+            $roleState = @{ Assignments = $catalogAssignments; Retry = $false; LastError = $null }
+            try {
+                $assigned = Wait-EntraOpsServiceEMCondition -Activity "Catalog role $($catalogRole.displayName) for $($group.Id)" -logPrefix $logPrefix -Condition {
+                    if ($roleState.Retry) {
+                        # Another run may have created the assignment meanwhile. Refresh before retrying.
+                        try {
+                            $refreshedAssignments = @(Invoke-EntraOpsMsGraphQuery -Method GET -Uri $catalogRolesUri -OutputType PSObject -DisableCache -ThrowOnFailure)
+                            # Keep known IDs even when an eventually consistent read omits earlier assignments.
+                            $refreshedIds = @($refreshedAssignments | Where-Object { $_.id } | Select-Object -ExpandProperty id)
+                            $roleState.Assignments = @($refreshedAssignments) + @($roleState.Assignments | Where-Object { $_.id -and $_.id -notin $refreshedIds })
+                            $existingAssignmentKeys = @($roleState.Assignments | ForEach-Object { "$($_.PrincipalId)_$($_.RoleDefinitionId)" })
+                            if ($assignmentKey -in $existingAssignmentKeys) { return $true }
+                        } catch {
+                            Write-Verbose "$logPrefix Could not refresh catalog role assignments before retry: $($_.Exception.Message)"
+                        }
                     }
-
-                    $retryCount++
-                    $retryDelay = [Math]::Min([Math]::Pow(2, $retryCount) - 1, 30)
-                    Write-Verbose "$logPrefix Transient failure assigning catalog role $($catalogRole.displayName) to $($catalogRoleParams.principalId). Retry $retryCount/$maxRetries in $retryDelay seconds: $errorMessage"
-                    Start-Sleep -Seconds $retryDelay
-
-                    # The request may have been accepted even if its response failed. Refresh before retrying
-                    # so a successful first attempt is not submitted a second time.
                     try {
-                        $refreshedAssignments = @(Invoke-EntraOpsMsGraphQuery -Method GET -Uri $catalogRolesUri -OutputType PSObject -DisableCache -ThrowOnFailure)
-                        # An eventually consistent read can omit assignments already created in this run.
-                        # Keep their IDs so the final consistency check still waits for every assignment.
-                        $refreshedIds = @($refreshedAssignments | Where-Object { $_.id } | Select-Object -ExpandProperty id)
-                        $catalogAssignments = @($refreshedAssignments) + @($catalogAssignments | Where-Object { $_.id -and $_.id -notin $refreshedIds })
-                        $existingAssignmentKeys = @($catalogAssignments | ForEach-Object { "$($_.PrincipalId)_$($_.RoleDefinitionId)" })
-                        if ($assignmentKey -in $existingAssignmentKeys) { break }
+                        $newAssignment = Invoke-EntraOpsMsGraphQuery -Method POST -Uri "/v1.0/roleManagement/entitlementManagement/roleAssignments" `
+                            -Body ($catalogRoleParams | ConvertTo-Json -Depth 6) -OutputType PSObject -ThrowOnFailure -SuppressBadRequestWarning -SuppressNotFoundWarning
+                        if ($newAssignment) { $roleState.Assignments += $newAssignment }
+                        return $true
                     } catch {
-                        Write-Verbose "$logPrefix Could not refresh catalog role assignments before retry: $($_.Exception.Message)"
+                        $roleState.LastError = $_.Exception.Message
+                        $errorCode = $_.Exception.Data['ErrorCode']
+                        if ($roleState.LastError -notmatch 'SubjectNotFound' -and $errorCode -ne 'SubjectNotFound') { throw }
+                        $roleState.Retry = $true
+                        Write-Verbose "$logPrefix Principal not yet indexed for catalog role $($catalogRole.displayName), will retry: $($roleState.LastError)"
+                        return $false
                     }
                 }
+                if (-not $assigned) {
+                    $assignmentFailures.Add("$($catalogRole.displayName) for $($catalogRoleParams.principalId): replication wait timed out: $($roleState.LastError)")
+                }
+            } catch {
+                Write-Verbose "$logPrefix Failed to assign catalog role $($catalogRole.displayName)"
+                $assignmentFailures.Add("$($catalogRole.displayName) for $($catalogRoleParams.principalId): $($_.Exception.Message)")
             }
+            $catalogAssignments = $roleState.Assignments
         }
         if ($assignmentFailures.Count -gt 0) {
             throw "$logPrefix Failed to assign $($assignmentFailures.Count) catalog role(s) on catalog ${ServiceCatalogId}: $($assignmentFailures -join '; ')"

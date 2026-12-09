@@ -320,13 +320,13 @@ function New-EntraOpsServiceBootstrap {
                 if ($regionValidationContext.Subscription.Id -ne $SubscriptionId) {
                     Set-AzContext -Subscription $SubscriptionId -Tenant $currentAzTenantId -ErrorAction Stop | Out-Null
                 }
-                $location = Get-AzLocation -ErrorAction Stop | Where-Object { $_.Location -eq $AzureRegion -or $_.DisplayName -eq $AzureRegion }
+                $location = Get-AzLocation -ErrorAction Stop | Where-Object { ($_.Location -eq $AzureRegion -or $_.DisplayName -eq $AzureRegion) -and $_.RegionType -ne 'Logical' }
                 if (-not $location) {
                     throw "Azure region '$AzureRegion' is not valid."
                 }
                 Write-Verbose "$logPrefix Validated Azure region '$AzureRegion'"
             } catch {
-                throw "$logPrefix Azure region '$AzureRegion' is invalid or unavailable before provisioning begins: $($_.Exception.Message)"
+                throw $_.Exception.Message
             } finally {
                 if ($regionValidationContext -and (Get-AzContext).Subscription.Id -ne $regionValidationContext.Subscription.Id) {
                     Set-AzContext -Context $regionValidationContext -ErrorAction SilentlyContinue | Out-Null
