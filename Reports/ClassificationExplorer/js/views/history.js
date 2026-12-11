@@ -324,20 +324,29 @@ EOCE.views.history = {
                         html += '<div class="hist-item-sub">Category: ' + EOCE.util.escapeHtml(it.oldCategory || '—') + ' &rarr; ' + EOCE.util.escapeHtml(it.newCategory || '—') + '</div>';
                     }
                 } else {
-                    if (it.actionsAdded && it.actionsAdded.length) {
-                        html += '<div class="hist-item-sub"><span class="chip diff-add" style="font-size:10.5px;">+' + it.actionsAdded.length + ' action' + (it.actionsAdded.length === 1 ? '' : 's') + '</span> ' +
-                            EOCE.util.escapeHtml(it.actionsAdded.slice(0, 6).join(', ')) + (it.actionsAdded.length > 6 ? '…' : '') + '</div>';
-                    }
-                    if (it.actionsRemoved && it.actionsRemoved.length) {
-                        html += '<div class="hist-item-sub"><span class="chip diff-del" style="font-size:10.5px;">&minus;' + it.actionsRemoved.length + ' action' + (it.actionsRemoved.length === 1 ? '' : 's') + '</span> ' +
-                            EOCE.util.escapeHtml(it.actionsRemoved.slice(0, 6).join(', ')) + (it.actionsRemoved.length > 6 ? '…' : '') + '</div>';
-                    }
+                    html += self.actionList('diff-add', '+', it.actionsAdded) +
+                        self.actionList('diff-del', '&minus;', it.actionsRemoved);
                 }
                 html += '</div>';
             });
             if (diff.changed.length > LIMIT) html += '<div class="muted" style="padding:6px 4px;">&hellip; and ' + EOCE.util.formatNumber(diff.changed.length - LIMIT) + ' more</div>';
         }
         return html;
+    },
+
+    // Role action names for one change; long lists collapse behind a <details> toggle.
+    actionList: function (chipClass, sign, actions) {
+        if (!actions || !actions.length) return '';
+        var VISIBLE = 8;
+        var label = '<span class="chip ' + chipClass + '" style="font-size:10.5px;">' + sign + actions.length + ' action' + (actions.length === 1 ? '' : 's') + '</span>';
+        var li = function (a) { return '<li class="cell-mono">' + EOCE.util.escapeHtml(a) + '</li>'; };
+        var html = '<div class="hist-item-sub">' + label +
+            '<ul style="margin:4px 0 0;padding-left:18px;font-size:12px;">' + actions.slice(0, VISIBLE).map(li).join('') + '</ul>';
+        if (actions.length > VISIBLE) {
+            html += '<details><summary class="muted" style="cursor:pointer;font-size:12px;">Show ' + (actions.length - VISIBLE) + ' more</summary>' +
+                '<ul style="margin:0;padding-left:18px;font-size:12px;">' + actions.slice(VISIBLE).map(li).join('') + '</ul></details>';
+        }
+        return html + '</div>';
     },
 
     // Short "3 added · 1 removed · 2 changed" summary line for a diff.
@@ -483,15 +492,16 @@ EOCE.views.history = {
                 h.bucket === 'removed' ? '<span class="chip diff-del">&minus; removed</span>' :
                     '<span class="chip diff-move">~ changed</span>';
             var sub = '';
-            if (h.bucket === 'changed') {
-                if (kind === 'permissions') {
-                    if (h.item.oldCategory !== h.item.newCategory) sub = 'Category: ' + self.esc(h.item.oldCategory || '—') + ' → ' + self.esc(h.item.newCategory || '—');
-                } else {
-                    var bits = [];
-                    if (h.item.actionsAdded && h.item.actionsAdded.length) bits.push('+' + h.item.actionsAdded.length + ' action' + (h.item.actionsAdded.length === 1 ? '' : 's'));
-                    if (h.item.actionsRemoved && h.item.actionsRemoved.length) bits.push('−' + h.item.actionsRemoved.length + ' action' + (h.item.actionsRemoved.length === 1 ? '' : 's'));
-                    sub = bits.join(' · ');
+            if (kind === 'permissions') {
+                if (h.bucket === 'changed' && h.item.oldCategory !== h.item.newCategory) {
+                    sub = '<div class="hist-item-sub">Category: ' + self.esc(h.item.oldCategory || '—') + ' → ' + self.esc(h.item.newCategory || '—') + '</div>';
+                } else if (h.bucket !== 'changed' && h.item.category) {
+                    sub = '<div class="hist-item-sub">Category: ' + self.esc(h.item.category) + '</div>';
                 }
+            } else if (h.bucket === 'changed') {
+                sub = self.actionList('diff-add', '+', h.item.actionsAdded) + self.actionList('diff-del', '&minus;', h.item.actionsRemoved);
+            } else {
+                sub = self.actionList(h.bucket === 'added' ? 'diff-add' : 'diff-del', h.bucket === 'added' ? '+' : '&minus;', h.item.actions);
             }
             html += '<div class="hist-track-item">' +
                 '<div class="hist-track-date">' + self.esc(dateStr) + '</div>' +
@@ -499,8 +509,7 @@ EOCE.views.history = {
                 '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' + bucketChip +
                 '<span class="cell-strong">' + EOCE.util.escapeHtml(h.item.name) + '</span>' +
                 (h.bucket === 'changed' ? self.tierArrow(h.item.oldTier, h.item.newTier) : EOCE.util.tierBadge(h.item.tier, { short: true })) +
-                '</div>' +
-                (sub ? '<div class="hist-item-sub">' + sub + '</div>' : '') +
+                '</div>' + sub +
                 '</div></div>';
         });
         html += '</div>';
