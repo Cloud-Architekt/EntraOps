@@ -4,6 +4,7 @@ All essential changes on EntraOps will be documented in this changelog.
 ## [1.2.2] - 2026-12-08
 
 ### Fixed
+- **ServiceEM**: resource group deployments validate the Azure region in the target subscription before `New-EntraOpsServiceBootstrap` creates any Entra objects, accepting both location codes and display names but rejecting logical regions. Subscription-only deployments skip this check. Catalog role assignments retry `SubjectNotFound` replication delays using the shared 300-second wait budget, suppress intermediate bad-request/not-found warnings, and re-read assignments before retrying to avoid duplicates, preserving known assignment IDs for the final consistency check; HTTP retries remain in the Microsoft Graph wrapper.
 - **Required modules**: `Install-EntraOpsRequiredModule` (and `Connect-EntraOps`) import exactly the installed version that meets the EntraOps requirement. Before, the version check could pass while PowerShell loaded an older copy found earlier in `PSModulePath`. An outdated version already loaded in the session (e.g. Az.Accounts or Microsoft.Graph.Authentication) now stops with an error that asks for a new PowerShell session, instead of being used silently.
 - **Alternate Tier Level Attributes**: the warning that filter expressions execute as PowerShell code is shown once per session instead of once per parallel thread, and the warning about an enabled object type without filter expressions is shown once per object type instead of once per object.
 

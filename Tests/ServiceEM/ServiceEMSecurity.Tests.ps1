@@ -26,6 +26,7 @@ BeforeAll {
     function Get-AzContext { throw 'Get-AzContext must be mocked' }
     function Set-AzContext { param($Subscription, $Tenant, $Context, $ErrorAction) throw 'Set-AzContext must be mocked' }
     function Get-AzSubscription { param($SubscriptionId, $TenantId, $ErrorAction) throw 'Get-AzSubscription must be mocked' }
+    function Get-AzLocation { param($ErrorAction) throw 'Get-AzLocation must be mocked' }
 
     . "$script:TestRepositoryRoot/EntraOps/Private/ConvertTo-EntraOpsODataStringLiteral.ps1"
     . "$script:TestRepositoryRoot/EntraOps/Private/Resolve-EntraOpsServiceEMDelegationGroup.ps1"
@@ -53,6 +54,7 @@ Describe 'ServiceEM security and consistency' {
     BeforeEach {
         $script:ServiceEMNow = [datetime]'2026-01-01T00:00:00Z'
         Mock Get-Date { $script:ServiceEMNow }
+        Mock Get-AzLocation { [pscustomobject]@{ Location = 'westeurope'; DisplayName = 'West Europe' } }
     }
 
     Describe 'ServiceEM shared helpers' {
@@ -281,6 +283,7 @@ Describe 'ServiceEM security and consistency' {
                 }
                 Mock Get-AzContext { [pscustomobject]@{ Tenant = [pscustomobject]@{ Id = 't' }; Subscription = [pscustomobject]@{ Id = '11111111-1111-1111-1111-111111111111' } } }
                 Mock Get-AzSubscription { [pscustomobject]@{ Id = $SubscriptionId } }
+                Mock Set-AzContext {}
                 Mock New-EntraOpsServiceAZContainer { [pscustomobject]@{ ResourceId = 'rg' } }
             }
 
@@ -618,6 +621,170 @@ Describe 'ServiceEM security and consistency' {
 
             @($script:RoleBodies | Where-Object { $_.roleDefinitionId -eq $script:OwnerRoleId }).Count | Should -Be 0
             $script:RoleBodies.Count | Should -BeGreaterThan 0
+        }
+
+        It 'retries SubjectNotFound and creates exactly one assignment (<ErrorSource>)' -ForEach @(
+            @{ ErrorSource = 'message' }
+            @{ ErrorSource = 'code' }
+        ) {
+            $script:RoleAttempts = 0
+            Mock Invoke-EntraOpsMsGraphQuery {
+                if ($Method -eq 'POST') {
+                    $script:RoleAttempts++
+                    if ($script:RoleAttempts -eq 1) {
+                        $exception = [System.InvalidOperationException]::new($(if ($ErrorSource -eq 'message') { 'SubjectNotFound' } else { 'Principal replication delayed' }))
+                        if ($ErrorSource -eq 'code') { $exception.Data['ErrorCode'] = 'SubjectNotFound' }
+                        throw $exception
+                    }
+                    $role = $Body | ConvertFrom-Json
+                    $script:RoleBodies.Add($role)
+                    $created = [pscustomobject]@{ Id = 'role-1'; PrincipalId = $role.principalId; RoleDefinitionId = $role.roleDefinitionId }
+                    $script:CreatedRoles.Add($created)
+                    return $created
+                }
+                return $script:CreatedRoles.ToArray()
+            }
+
+            $result = New-EntraOpsServiceEMCatalogResourceRole -ServiceGroups @($script:CatalogGroups | Where-Object DisplayName -Like '*ControlPlane-Admins') -ServiceCatalogId 'cat' 6>$null
+
+            @($result).Count | Should -Be 1
+            $script:RoleBodies.Count | Should -Be 1
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 2 -Exactly -ParameterFilter { $Method -eq 'POST' -and $ThrowOnFailure -and $SuppressBadRequestWarning -and $SuppressNotFoundWarning }
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 1 -Exactly -ParameterFilter { $Method -eq 'GET' -and $DisableCache -and $ThrowOnFailure }
+            Should -Invoke Start-Sleep -Times 1 -Exactly -ParameterFilter { $Seconds -eq 1 }
+        }
+
+        It 'does not submit a duplicate if the assignment appears before retry' {
+            Mock Invoke-EntraOpsMsGraphQuery {
+                if ($Method -eq 'POST') {
+                    $role = $Body | ConvertFrom-Json
+                    $script:CreatedRoles.Add([pscustomobject]@{ Id = 'role-1'; PrincipalId = $role.principalId; RoleDefinitionId = $role.roleDefinitionId })
+                    throw 'SubjectNotFound'
+                }
+                return $script:CreatedRoles.ToArray()
+            }
+
+            $result = New-EntraOpsServiceEMCatalogResourceRole -ServiceGroups @($script:CatalogGroups | Where-Object DisplayName -Like '*ControlPlane-Admins') -ServiceCatalogId 'cat' 6>$null
+
+            @($result).Count | Should -Be 1
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' }
+        }
+
+        It 'keeps earlier successful assignments in the consistency check when a retry refresh omits them' {
+            $script:ReaderAttempts = 0
+            $script:ConsistencyReads = 0
+            Mock Invoke-EntraOpsMsGraphQuery {
+                if ($Method -eq 'POST') {
+                    $role = $Body | ConvertFrom-Json
+                    if ($role.roleDefinitionId -ne $script:OwnerRoleId) {
+                        $script:ReaderAttempts++
+                        if ($script:ReaderAttempts -eq 1) { throw 'SubjectNotFound' }
+                    }
+                    $script:RoleBodies.Add($role)
+                    $created = [pscustomobject]@{ Id = "role-$($script:CreatedRoles.Count + 1)"; PrincipalId = $role.principalId; RoleDefinitionId = $role.roleDefinitionId }
+                    $script:CreatedRoles.Add($created)
+                    return $created
+                }
+                # The refresh before retrying has not indexed the successful Owner assignment yet.
+                if ($ThrowOnFailure) { return @() }
+                if ($script:CreatedRoles.Count -eq 2) {
+                    $script:ConsistencyReads++
+                    if ($script:ConsistencyReads -eq 1) {
+                        return @($script:CreatedRoles | Where-Object RoleDefinitionId -NE $script:OwnerRoleId)
+                    }
+                }
+                return $script:CreatedRoles.ToArray()
+            }
+
+            $result = New-EntraOpsServiceEMCatalogResourceRole -ServiceGroups $script:CatalogGroups -ServiceCatalogId 'cat' 6>$null
+
+            @($result.Id | Sort-Object) | Should -Be @('role-1', 'role-2')
+            $script:RoleBodies.Count | Should -Be 2
+            $script:ConsistencyReads | Should -Be 2
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 1 -Exactly -ParameterFilter {
+                $Method -eq 'POST' -and ($Body | ConvertFrom-Json).roleDefinitionId -eq $script:OwnerRoleId
+            }
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 2 -Exactly -ParameterFilter {
+                $Method -eq 'POST' -and ($Body | ConvertFrom-Json).roleDefinitionId -ne $script:OwnerRoleId
+            }
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 1 -Exactly -ParameterFilter { $Method -eq 'GET' -and $DisableCache -and $ThrowOnFailure }
+        }
+
+        It 'leaves HTTP <StatusCode> retries to the Graph wrapper' -ForEach @(429, 500, 502, 503, 504 | ForEach-Object { @{ StatusCode = $_ } }) {
+            Mock Invoke-EntraOpsMsGraphQuery {
+                if ($Method -eq 'POST') {
+                    $exception = [System.InvalidOperationException]::new("Graph $StatusCode")
+                    $exception.Data['StatusCode'] = $StatusCode
+                    throw $exception
+                }
+                return @()
+            }
+
+            { New-EntraOpsServiceEMCatalogResourceRole -ServiceGroups @($script:CatalogGroups | Where-Object DisplayName -Like '*ControlPlane-Admins') -ServiceCatalogId 'cat' 6>$null } |
+                Should -Throw '*Failed to assign 1 catalog role(s)*'
+
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 1 -Exactly -ParameterFilter { $Method -eq 'POST' }
+            Should -Invoke Start-Sleep -Times 0 -Exactly -ParameterFilter { $Seconds -gt 0 }
+        }
+
+        It 'stops SubjectNotFound retries after the shared 300 second wait budget' {
+            $startedAt = $script:ServiceEMNow
+            Mock Write-Progress {}
+            Mock Invoke-EntraOpsMsGraphQuery { if ($Method -eq 'POST') { throw 'SubjectNotFound' }; return @() }
+
+            { New-EntraOpsServiceEMCatalogResourceRole -ServiceGroups @($script:CatalogGroups | Where-Object DisplayName -Like '*ControlPlane-Admins') -ServiceCatalogId 'cat' 6>$null } |
+                Should -Throw '*Failed to assign 1 catalog role(s)*replication wait timed out*SubjectNotFound*'
+
+            ($script:ServiceEMNow - $startedAt).TotalSeconds | Should -Be 300
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 6 -ParameterFilter { $Method -eq 'POST' }
+            Should -Invoke Start-Sleep -Times 0 -Exactly -ParameterFilter { $Seconds -gt 30 }
+            Should -Invoke Write-Progress -Times 1 -Exactly -ParameterFilter { $Activity -like 'Catalog role Owner for *' -and $Completed }
+        }
+
+        It 'retries a replication delay beyond the former 26 second budget without warnings' {
+            $startedAt = $script:ServiceEMNow
+            $script:RoleAttempts = 0
+            Mock Invoke-EntraOpsMsGraphQuery {
+                if ($Method -eq 'POST') {
+                    $script:RoleAttempts++
+                    if ($script:RoleAttempts -le 6) {
+                        if (-not $SuppressBadRequestWarning -or -not $SuppressNotFoundWarning) { Write-Warning 'SubjectNotFound' }
+                        throw 'SubjectNotFound'
+                    }
+                    $role = $Body | ConvertFrom-Json
+                    $script:CreatedRoles.Add([pscustomobject]@{ Id = 'role-1'; PrincipalId = $role.principalId; RoleDefinitionId = $role.roleDefinitionId })
+                    return $script:CreatedRoles[0]
+                }
+                return $script:CreatedRoles.ToArray()
+            }
+
+            $result = New-EntraOpsServiceEMCatalogResourceRole -ServiceGroups @($script:CatalogGroups | Where-Object DisplayName -Like '*ControlPlane-Admins') -ServiceCatalogId 'cat' -WarningVariable warnings 6>$null
+
+            @($result).Count | Should -Be 1
+            @($warnings).Count | Should -Be 0
+            ($script:ServiceEMNow - $startedAt).TotalSeconds | Should -BeGreaterThan 26
+            ($script:ServiceEMNow - $startedAt).TotalSeconds | Should -BeLessThan 300
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 7 -Exactly -ParameterFilter { $Method -eq 'POST' -and $SuppressBadRequestWarning -and $SuppressNotFoundWarning }
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 6 -Exactly -ParameterFilter { $Method -eq 'GET' -and $DisableCache -and $ThrowOnFailure }
+        }
+
+        It 'collects a permanent role failure and still assigns the other roles' {
+            Mock Invoke-EntraOpsMsGraphQuery {
+                if ($Method -eq 'POST') {
+                    $role = $Body | ConvertFrom-Json
+                    if ($role.roleDefinitionId -eq $script:OwnerRoleId) { throw 'Authorization_RequestDenied' }
+                    $script:RoleBodies.Add($role)
+                    return [pscustomobject]@{ Id = 'reader'; PrincipalId = $role.principalId; RoleDefinitionId = $role.roleDefinitionId }
+                }
+                return @()
+            }
+
+            { New-EntraOpsServiceEMCatalogResourceRole -ServiceGroups $script:CatalogGroups -ServiceCatalogId 'cat' 6>$null } |
+                Should -Throw '*Failed to assign 1 catalog role(s)*Authorization_RequestDenied*'
+
+            $script:RoleBodies.Count | Should -Be 1
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 2 -Exactly -ParameterFilter { $Method -eq 'POST' }
+            Should -Invoke Start-Sleep -Times 0 -Exactly -ParameterFilter { $Seconds -gt 0 }
         }
 
         It 'assigns Catalog Reader only to WorkloadPlane-Admins' {
@@ -969,7 +1136,7 @@ Describe 'ServiceEM security and consistency' {
             New-EntraOpsServiceBootstrap -ServiceName 'Rg-X' -AzureRegion 'westeurope' -SubscriptionId $script:TargetSub -ServiceMembers @() 6>$null | Out-Null
 
             Should -Invoke Get-AzSubscription -Times 1 -Exactly -ParameterFilter { $SubscriptionId -eq $script:TargetSub -and $TenantId -eq 'tenant-1' }
-            Should -Invoke Set-AzContext -Times 1 -Exactly -ParameterFilter { $Subscription -eq $script:TargetSub -and $Tenant -eq 'tenant-1' }
+            Should -Invoke Set-AzContext -Times 2 -Exactly -ParameterFilter { $Subscription -eq $script:TargetSub -and $Tenant -eq 'tenant-1' }
             $script:SubAtContainer | Should -Be $script:TargetSub
             $script:CurrentSub | Should -Be $script:PreviousSub
         }
@@ -981,6 +1148,66 @@ Describe 'ServiceEM security and consistency' {
             Should -Throw '*RG failed*'
 
             $script:CurrentSub | Should -Be $script:PreviousSub
+        }
+
+        It 'rejects an invalid region before any Graph call and restores context' {
+            { New-EntraOpsServiceBootstrap -ServiceName 'Rg-X' -AzureRegion 'invalid-region' -SubscriptionId $script:TargetSub -WorkloadPlaneAdmin 'admin@contoso.com' 6>$null } |
+                Should -Throw "Azure region 'invalid-region' is not valid."
+
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 0 -Exactly
+            Should -Invoke New-EntraOpsServiceEntraGroup -Times 0 -Exactly
+            Should -Invoke New-EntraOpsServiceAZContainer -Times 0 -Exactly
+            $script:CurrentSub | Should -Be $script:PreviousSub
+        }
+
+        It 'rejects logical region <Region> before provisioning and restores context' -ForEach @(
+            @{ Region = 'europe' }
+            @{ Region = 'Europe' }
+        ) {
+            Mock Get-AzLocation { [pscustomobject]@{ Location = 'europe'; DisplayName = 'Europe'; RegionType = 'Logical' } }
+
+            { New-EntraOpsServiceBootstrap -ServiceName 'Rg-X' -AzureRegion $Region -SubscriptionId $script:TargetSub -ServiceMembers @() 6>$null } |
+                Should -Throw "Azure region '$Region' is not valid."
+
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 0 -Exactly
+            Should -Invoke New-EntraOpsServiceEntraGroup -Times 0 -Exactly
+            Should -Invoke New-EntraOpsServiceAZContainer -Times 0 -Exactly
+            $script:CurrentSub | Should -Be $script:PreviousSub
+        }
+
+        It 'validates region <Region> against the target subscription' -ForEach @(
+            @{ Region = 'westeurope' }
+            @{ Region = 'West Europe' }
+        ) {
+            Mock Get-AzLocation {
+                $script:CurrentSub | Should -Be $script:TargetSub
+                [pscustomobject]@{ Location = 'westeurope'; DisplayName = 'West Europe' }
+            }
+
+            New-EntraOpsServiceBootstrap -ServiceName 'Rg-X' -AzureRegion $Region -SubscriptionId $script:TargetSub -ServiceMembers @() 6>$null | Out-Null
+
+            Should -Invoke Get-AzLocation -Times 1 -Exactly
+            $script:CurrentSub | Should -Be $script:PreviousSub
+        }
+
+        It 'skips region validation for Subscription scope even when a region is supplied' {
+            New-EntraOpsServiceBootstrap -ServiceName 'Sub-X' -AzureScope Subscription -AzureRegion 'invalid-region' -SubscriptionId $script:TargetSub -ServiceMembers @() 6>$null | Out-Null
+
+            Should -Invoke Get-AzLocation -Times 0 -Exactly
+            Should -Invoke New-EntraOpsServiceAZContainer -Times 1 -Exactly
+        }
+
+        It 'skips region validation when Azure resources are skipped' {
+            New-EntraOpsServiceBootstrap -ServiceName 'Rg-X' -SkipAzureResourceGroup -AzureRegion 'invalid-region' -ServiceMembers @() 6>$null | Out-Null
+
+            Should -Invoke Get-AzLocation -Times 0 -Exactly
+        }
+
+        It 'validates the region only once along the landing zone path' {
+            Mock Get-MgContext { [pscustomobject]@{ AuthType = 'AppOnly' } }
+            New-EntraOpsSubscriptionLandingZone -DeploymentPrefix 'X' -AzureRegion 'westeurope' -SubscriptionId $script:TargetSub -GovernanceModel PerService 6>$null | Out-Null
+
+            Should -Invoke Get-AzLocation -Times 1 -Exactly
         }
     }
 
@@ -3213,7 +3440,8 @@ Describe 'ServiceEM security and consistency' {
             $result = New-EntraOpsServiceEMCatalogResourceRole -ServiceGroups $groups -ServiceCatalogId 'cat' -WarningAction SilentlyContinue 6>$null
 
             @($result.id) | Should -Contain 'foreign-assignment'
-            Should -Invoke Start-Sleep -Times 1 -Exactly
+            Should -Invoke Start-Sleep -Times 2 -Exactly -ParameterFilter { $Seconds -eq 0 }
+            Should -Invoke Start-Sleep -Times 0 -Exactly -ParameterFilter { $Seconds -gt 0 }
         }
 
         It 'accepts further assignment policies in the consistency check' {
@@ -3340,6 +3568,7 @@ Describe 'ServiceEM security and consistency' {
             Mock Get-AzContext { [pscustomobject]@{ Tenant = [pscustomobject]@{ Id = 't' }; Subscription = [pscustomobject]@{ Id = '11111111-1111-1111-1111-111111111111' } } }
             Mock Get-AzSubscription { [pscustomobject]@{ Id = $SubscriptionId } }
             Mock New-EntraOpsServiceAZContainer { [pscustomobject]@{ ResourceId = 'rg' } }
+            Mock Set-AzContext {}
 
             $thrown = $null
             try {
