@@ -66,9 +66,25 @@ function Resolve-EntraOpsAlternateObjectTierLevel {
     # are executed as PowerShell code in this module's context. Anyone who can modify the config file
     # can run arbitrary code with the privileges of the EntraOps run - treat EntraOpsConfig.json as
     # trusted code (same protection level as the module scripts themselves). Warned once per session.
-    if (-not $Script:AlternateTierFilterSecurityWarned) {
+    # Parallel runspaces import their own module instance, so the flag lives in the shared session.
+    $TestFirstWarning = {
+        param([string]$Key)
+        $Session = $__EntraOpsSession
+        if ($Session -isnot [hashtable] -or -not $Session.IsSynchronized) {
+            $Session = $Script:EntraOpsLocalWarningState
+            if ($null -eq $Session) { $Session = $Script:EntraOpsLocalWarningState = [hashtable]::Synchronized(@{}) }
+        }
+        [System.Threading.Monitor]::Enter($Session.SyncRoot)
+        try {
+            if ($Session[$Key]) { return $false }
+            $Session[$Key] = $true
+            return $true
+        } finally {
+            [System.Threading.Monitor]::Exit($Session.SyncRoot)
+        }
+    }
+    if (& $TestFirstWarning 'AlternateTierFilterSecurityWarned') {
         Write-Warning "AlternateObjectTierLevelAttributes expressions from EntraOpsConfig.json execute as PowerShell code — treat the config file as trusted code."
-        $Script:AlternateTierFilterSecurityWarned = $true
     }
 
     # Compile each filter expression only once per session (cache keyed by the expression string) -
@@ -78,7 +94,9 @@ function Resolve-EntraOpsAlternateObjectTierLevel {
     }
 
     if ($null -eq $TypeConfig -or @($TierTagValueByName.Keys | Where-Object { -not [string]::IsNullOrWhiteSpace($TypeConfig.$_) }).Count -eq 0) {
-        Write-Warning "AlternateObjectTierLevelAttributes is enabled for object type '$ObjectType' but no filter expression is set."
+        if (& $TestFirstWarning "AlternateTierFilterMissingWarned:$ObjectType") {
+            Write-Warning "AlternateObjectTierLevelAttributes is enabled for object type '$ObjectType' but no filter expression is set."
+        }
         return [PSCustomObject]@{ AdminTierLevel = "Unclassified"; AdminTierLevelName = "Unclassified" }
     }
 

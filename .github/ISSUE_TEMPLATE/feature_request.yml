@@ -2,12 +2,12 @@ name: Feature request
 description: Propose an improvement to EntraOps
 title: "[Feature]: "
 labels:
-  - enhancement
+  - type:enhancement
 body:
   - type: markdown
     attributes:
       value: |
-        Search existing issues before proposing a feature. Do not include credentials, tokens, or unredacted tenant data.
+        Search existing issues before proposing a feature. Do not include credentials, tokens, or unredacted tenant data. The optional fields help scope larger requests; leave them empty for small improvements.
   - type: textarea
     id: problem
     attributes:
@@ -22,6 +22,28 @@ body:
       description: Describe the desired behavior, affected workflows, and security or compatibility considerations.
     validations:
       required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Optional. Verifiable outcomes that define when this request is done.
+      placeholder: "- [ ] ..."
+    validations:
+      required: false
+  - type: textarea
+    id: non-goals
+    attributes:
+      label: Non-goals and out of scope
+      description: Optional. What this request explicitly does not cover.
+    validations:
+      required: false
+  - type: textarea
+    id: design
+    attributes:
+      label: Design notes and risks
+      description: Optional. Security, fail-closed, compatibility, or product decisions that need to be settled.
+    validations:
+      required: false
   - type: textarea
     id: alternatives
     attributes:

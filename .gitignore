@@ -78,3 +78,4 @@ __pycache__/
 # Config files with potential secrets
 config.json
 service-principal.json
+PSResourceGet/

@@ -412,6 +412,7 @@
           "APIConnectors.ReadWrite.All",
           "ExternalUserProfile.ReadWrite.All",
           "IdentityUserFlow.ReadWrite.All",
+          "LifecyclePolicies-Guests.ReadWrite.All",
           "PendingExternalUserProfile.ReadWrite.All",
           "Policy.ReadWrite.ExternalIdentities",
           "Policy.ReadWrite.TrustFramework",
@@ -428,7 +429,7 @@
           "/"
         ],
         "RoleDefinitionActions": [
-          "LifecyclePolicies-Guests.ReadWrite.All"
+          "LifecyclePolicies-Guests.ReadWrite"
         ]
       },
       {
@@ -531,6 +532,9 @@
         "RoleDefinitionActions": [
           "AttackSimulation.ReadWrite.All",
           "AuditActivity.Write",
+          "AutomationIntegrations.ReadWrite.All",
+          "AutomationPlaybooks.ReadWrite.All",
+          "AutomationPlaybooks.ReadWriteExecutions.All",
           "AutomationRules.ReadWrite.All",
           "CaseManagement.ConfigManage.All",
           "CaseManagement.ReadWrite.All",
@@ -1157,6 +1161,7 @@
           "CopilotCostManagement-Policy.Read.All",
           "CopilotCostManagement-Policy.ReadWrite.All",
           "CopilotCostManagement-Reports.Read.All",
+          "CopilotCostManagement-UserData.Read.All",
           "CopilotCostManagement.Read.All",
           "CopilotPackages.Read.All",
           "CopilotPackages.ReadWrite.All",
@@ -1176,7 +1181,6 @@
           "CopilotConversation.Delete",
           "CopilotCostManagement-CreditReq.Read.All",
           "CopilotCostManagement-CreditReq.ReadWrite.All",
-          "CopilotCostManagement-UserData.Read.All",
           "CopilotSettings-LimitedMode.Read",
           "CopilotSettings-LimitedMode.ReadWrite"
         ]
@@ -1431,6 +1435,7 @@
           "/"
         ],
         "RoleDefinitionActions": [
+          "DynamicPermissionSubjectAccess.ReadWrite",
           "EntitlementMgmt-SubjectAccess.ReadWrite"
         ]
       },
@@ -2373,6 +2378,9 @@
           "AuditLogsQuery-OneDrive.Read.All",
           "AuditLogsQuery-SharePoint.Read.All",
           "AuditLogsQuery.Read.All",
+          "AutomationIntegrations.Read.All",
+          "AutomationPlaybooks.Read.All",
+          "AutomationPlaybooks.ReadExecutions.All",
           "AutomationRules.Read.All",
           "CaseManagement.Read.All",
           "ChangeManagement.Read.All",
@@ -2727,6 +2735,10 @@
           "DelegatedAdminRelationship.Read.All",
           "DelegatedPermissionGrant.Read.All",
           "DirectoryRecommendations.Read.All",
+          "DynamicPermissionAssignments.Read.All",
+          "DynamicPermissionRequests.Read.All",
+          "DynamicPermissions.Read.DetectionAndRemediation",
+          "DynamicPermissionSessions.Read.All",
           "EntitlementManagement.Read.All",
           "EventListener.Read.All",
           "ExternalUserProfile.Read.All",
@@ -2734,6 +2746,7 @@
           "IdentityUserFlow.Read.All",
           "IdentityNotifications.Read.All",
           "LifecyclePolicies-AgentId.Read.All",
+          "LifecyclePolicies-Guests.Read.All",
           "LifecycleWorkflows-CustomExt.Read.All",
           "LifecycleWorkflows-Reports.Read.All",
           "LifecycleWorkflows-Workflow.Read.All",
@@ -2773,6 +2786,7 @@
           "ResourcePolicyConfiguration.Read.All",
           "ResourcePolicyDefinition.Read.All",
           "ResourcePolicyEvaluation.Read.All",
+          "ResourcePolicyEvaluationEvent.Read.All",
           "RoleAssignmentSchedule.Read.Directory",
           "RoleEligibilitySchedule.Read.Directory",
           "RoleManagement.Read.Defender",
@@ -2816,7 +2830,7 @@
           "AgreementAcceptance.Read",
           "ConsentRequest.Read",
           "CrossTenantUserProfileSharing.Read",
-          "LifecyclePolicies-Guests.Read.All",
+          "LifecyclePolicies-Guests.Read",
           "LockboxRequest.Read.All",
           "LockboxSettings.Read.All",
           "ManagedTenants.Read.All",
