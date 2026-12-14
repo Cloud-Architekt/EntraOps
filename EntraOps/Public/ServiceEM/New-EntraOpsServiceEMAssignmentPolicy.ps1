@@ -72,12 +72,25 @@ function New-EntraOpsServiceEMAssignmentPolicy {
 
     begin {
         $policies = @()
-        $encodedServiceCatalogId = ConvertTo-EntraOpsODataStringLiteral -Value $ServiceCatalogId
-        $assignmentPolicyUri = "/v1.0/identityGovernance/entitlementManagement/assignmentPolicies?`$filter=catalog/id eq '$encodedServiceCatalogId'&`$expand=accessPackage,catalog"
+        # assignmentPolicies supports $filter by accessPackage/id only; Graph rejects catalog/id
+        # (BadRequest, "Filter expression contains 'Entitlement' property ...").
+        $packageIds = @($ServicePackages | Where-Object { $_.Id } | Select-Object -ExpandProperty Id -Unique)
+        $getServicePolicies = {
+            param([hashtable]$QueryOptions = @{})
+            $found = @{}
+            foreach ($packageId in $packageIds) {
+                $encodedPackageId = ConvertTo-EntraOpsODataStringLiteral -Value $packageId
+                $uri = "/v1.0/identityGovernance/entitlementManagement/assignmentPolicies?`$filter=accessPackage/id eq '$encodedPackageId'&`$expand=accessPackage"
+                foreach ($policy in @(Invoke-EntraOpsMsGraphQuery -Method GET -Uri $uri -OutputType PSObject -DisableCache @QueryOptions)) {
+                    if ($null -ne $policy -and $policy.id -and -not $found.ContainsKey($policy.id)) { $found[$policy.id] = $policy }
+                }
+            }
+            @($found.Values)
+        }
         try{
             Write-Verbose "$logPrefix Looking up Assignment Policy"
             # -ThrowOnFailure: a failed lookup must not look like "no policies" and create every policy again
-            $policies += Invoke-EntraOpsMsGraphQuery -Method GET -Uri $assignmentPolicyUri -OutputType PSObject -DisableCache -ThrowOnFailure
+            $policies += & $getServicePolicies @{ ThrowOnFailure = $true }
         }catch{
             throw "$logPrefix Failed to look up the assignment policies of catalog ${ServiceCatalogId}; no policy was created: $($_.Exception.Message)"
         }
@@ -581,7 +594,7 @@ function New-EntraOpsServiceEMAssignmentPolicy {
         $expectedIds = @($policies | Where-Object { $_.id } | Select-Object -ExpandProperty id)
         $check = @{}
         $confirmed = Wait-EntraOpsServiceEMCondition -Activity "Assignment policies" -logPrefix $logPrefix -Condition {
-            $check.Policies = Invoke-EntraOpsMsGraphQuery -Method GET -Uri $assignmentPolicyUri -OutputType PSObject -DisableCache
+            $check.Policies = & $getServicePolicies
             $actualIds = @($check.Policies | Where-Object { $_.id } | Select-Object -ExpandProperty id)
             # The catalog may hold further policies (e.g. added manually or by another deployment)
             @($expectedIds | Where-Object { $_ -notin $actualIds }).Count -eq 0

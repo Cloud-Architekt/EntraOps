@@ -2459,6 +2459,18 @@ Describe 'ServiceEM security and consistency' {
             @($script:PolicyBodies.displayName) | Should -Be @('Workload Plane Users Policy')
         }
 
+        It 'looks up existing policies per access package instead of filtering by catalog' {
+            $groups = @('SG-Rg-X-CatalogPlane-Members', 'SG-Rg-X-WorkloadPlane-Admins', 'SG-Rg-X-ManagementPlane-Admins') | ForEach-Object { New-TestGroup $_ }
+            $packages = @('AP-Rg-X-WorkloadPlane-Admins', 'AP-Rg-X-WorkloadPlane-Users') | ForEach-Object { New-TestPackage $_ }
+
+            New-EntraOpsServiceEMAssignmentPolicy -ServiceName 'Rg-X' -ServiceCatalogId 'cat' -ServiceGroups $groups -ServicePackages $packages -WarningAction SilentlyContinue | Out-Null
+
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -Times 0 -Exactly -ParameterFilter { $Method -eq 'GET' -and $Uri -like '*assignmentPolicies*catalog/id*' }
+            foreach ($package in $packages) {
+                Should -Invoke Invoke-EntraOpsMsGraphQuery -ParameterFilter { $Method -eq 'GET' -and $Uri -like "*assignmentPolicies?`$filter=accessPackage/id eq '$([uri]::EscapeDataString($package.Id))'*" -and $ThrowOnFailure }
+            }
+        }
+
         It 'stops before creating any policy when the existing policies cannot be read' {
             Mock Invoke-EntraOpsMsGraphQuery -ParameterFilter { $Method -eq 'GET' } -MockWith {
                 if (-not $ThrowOnFailure) { return $null }
