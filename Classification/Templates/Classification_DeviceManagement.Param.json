@@ -284,7 +284,6 @@
         ],
         "ExcludedRoleAssignmentScopeName": [],
         "RoleDefinitionActions": [
-          "Microsoft.Intune/RemoteAssistance/Update",
           "Microsoft.Intune/RemoteAssistanceApp/Elevation",
           "Microsoft.Intune/RemoteAssistanceApp/TakeFullControl",
           "Microsoft.Intune/RemoteAssistanceApp/Unattended",
@@ -519,7 +518,6 @@
         ],
         "ExcludedRoleAssignmentScopeName": [],
         "RoleDefinitionActions": [
-          "Microsoft.Intune/RemoteAssistance/Update",
           "Microsoft.Intune/RemoteAssistanceApp/Elevation",
           "Microsoft.Intune/RemoteAssistanceApp/TakeFullControl",
           "Microsoft.Intune/RemoteAssistanceApp/Unattended",
@@ -818,7 +816,6 @@
           <Tier1IncludedGroupIds>
         ],
         "RoleDefinitionActions": [
-          "Microsoft.Intune/RemoteAssistance/Update",
           "Microsoft.Intune/RemoteAssistanceApp/Elevation",
           "Microsoft.Intune/RemoteAssistanceApp/TakeFullControl",
           "Microsoft.Intune/RemoteAssistanceApp/Unattended",

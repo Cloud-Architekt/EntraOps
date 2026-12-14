@@ -7,7 +7,7 @@ targetTier: ControlPlane
 ---
 
 ## Summary
-This permission allows creating and modifying any user's authentication methods, including issuing a Temporary Access Pass (TAP) that counts as MFA. An attacker can non-destructively provision a TAP for a privileged user, sign in as them (satisfying MFA), and then register durable methods such as a passkey or Windows Hello for persistence. Because MFA reset and TAP management are bundled into one indivisible permission, holding it enables silent takeover of arbitrary accounts up to Global Administrator.
+This permission allows creating and modifying any user's authentication methods, including issuing a Temporary Access Pass (TAP) that counts as MFA. An attacker can non-destructively provision a TAP for a privileged user, sign in as them (satisfying MFA), and then register durable methods such as a passkey or Windows Hello for persistence. Because this permission covers every authentication method type (granular per-method permissions such as `UserAuthMethod-TAP.ReadWrite.All` exist, but the broad permission includes all of them), holding it enables silent takeover of arbitrary accounts up to Global Administrator.
 
 ## Prerequisite
 A compromised principal with UserAuthenticationMethod.ReadWrite.All (plus Policy.ReadWrite.AuthenticationMethod if TAP is not already enabled tenant-wide).

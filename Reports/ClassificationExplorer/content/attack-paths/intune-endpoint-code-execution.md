@@ -1,7 +1,7 @@
 ---
 id: intune-endpoint-code-execution
 name: Endpoint management code execution (Intune)
-basedOn: Microsoft Security | https://learn.microsoft.com/mem/intune/fundamentals/role-based-access-control
+basedOn: Microsoft Learn | https://learn.microsoft.com/mem/intune/fundamentals/role-based-access-control
 severity: High
 targetTier: ControlPlane
 ---

@@ -7,7 +7,7 @@ targetTier: ManagementPlane
 ---
 
 ## Summary
-A principal who can list a storage account’s access keys gains full data-plane control of every container, blob, file share, queue and table in that account — bypassing Entra ID data-plane RBAC entirely. This enables reading or tampering with deployment artifacts, scripts, Terraform state and other data that can seed further compromise.
+A principal who can list a storage account’s access keys gains full data-plane control of every container, blob, file share, queue and table in that account — bypassing Entra ID data-plane RBAC entirely — unless Shared Key authorization is disallowed on the account (`AllowSharedKeyAccess = false`), in which case Azure Storage rejects key-authorized requests. This enables reading or tampering with deployment artifacts, scripts, Terraform state and other data that can seed further compromise.
 
 ## Prerequisite
 A role that can list storage account keys (for example Storage Account Contributor).

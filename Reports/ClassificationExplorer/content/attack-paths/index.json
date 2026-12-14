@@ -46,5 +46,15 @@
   "idgov-assignment-manager-direct-grant",
   "intune-rbac-role-self-escalation",
   "intune-device-configuration-system-execution",
-  "intune-autopilot-grouptag-scope-shift"
+  "intune-autopilot-grouptag-scope-shift",
+  "entra-tenant-governance-cross-tenant-escalation",
+  "entra-tenant-governance-multitenant-app-backdoor",
+  "idgov-lifecycle-workflow-access-package-escalation",
+  "idgov-connected-org-external-backdoor",
+  "graph-change-notifications-data-exfiltration",
+  "defender-live-response-system-execution",
+  "entra-administrative-unit-stealth-persistence",
+  "entra-agentid-blueprint-ownership-persistence",
+  "exchange-rbac-for-applications-shadow-access",
+  "azure-arc-managed-identity-abuse"
 ]

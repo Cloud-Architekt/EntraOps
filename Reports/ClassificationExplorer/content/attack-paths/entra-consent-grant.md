@@ -1,13 +1,13 @@
 ---
 id: entra-consent-grant
 name: Illicit application permission grant (consent abuse)
-basedOn: Microsoft Security | https://learn.microsoft.com/entra/identity/enterprise-apps/protect-against-consent-phishing
+basedOn: Microsoft Learn | https://learn.microsoft.com/entra/identity/enterprise-apps/protect-against-consent-phishing
 severity: Critical
 targetTier: ControlPlane
 ---
 
 ## Summary
-Assigning Microsoft Graph app roles or OAuth2 permission grants to a controlled service principal escalates that workload identity to Control Plane Graph permissions.
+Assigning Microsoft Graph app roles (application permissions) to a controlled service principal escalates that workload identity to Control Plane Graph permissions. OAuth2 permission grants (delegated permissions) instead let the app act on behalf of signed-in users, limited to the intersection of the granted scopes and each signed-in user's own privileges — Control Plane when high-privilege delegated scopes are granted and privileged users sign in to the app.
 
 ## Prerequisite
 A role that can manage app role assignments or OAuth2 permission grants on high privilege scopes to escalate a service principal to Control Plane permissions.

@@ -7,7 +7,7 @@ targetTier: ControlPlane
 ---
 
 ## Summary
-A Global Administrator can enable the tenant-level "Access management for Azure resources" setting. The operation assigns that user the User Access Administrator role at Azure root scope (`/`), allowing them to view resources and assign Azure roles throughout the tenant. It is a direct Entra-to-Azure control-plane bridge; it does not itself grant resource-management permissions until a further Azure role assignment is made.
+A Global Administrator can enable the per-user "Access management for Azure resources" setting (shown in the Microsoft Entra ID tenant properties). The operation assigns that user the User Access Administrator role at Azure root scope (`/`), allowing them to view resources and assign Azure roles throughout the tenant. It is a direct Entra-to-Azure control-plane bridge; it does not itself grant resource-management permissions until a further Azure role assignment is made.
 
 ## Prerequisite
 An active Global Administrator role in Microsoft Entra ID. The setting is per user, and the user must remove the resulting root-scope User Access Administrator assignment or set the toggle back to `No` to revoke it.

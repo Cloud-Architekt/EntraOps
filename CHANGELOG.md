@@ -1,7 +1,7 @@
 # Change Log
 All essential changes on EntraOps will be documented in this changelog.
 
-## [1.2.2] - 2026-12-08
+## [1.2.2] - 2026-12-14
 
 ### Changed
 - **Classification Explorer history**: changes and the timeline of an entry list the names of the added and removed role actions, also for added and removed roles, instead of a count and the first six names. Lists with more than eight actions show the rest on demand. Added and removed API permissions show their category.

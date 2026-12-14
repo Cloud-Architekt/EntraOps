@@ -1,7 +1,7 @@
 ---
 id: intune-rbac-role-self-escalation
 name: Intune RBAC role assignment self-escalation
-basedOn: Microsoft Security | https://learn.microsoft.com/mem/intune/fundamentals/role-based-access-control
+basedOn: Microsoft Learn | https://learn.microsoft.com/mem/intune/fundamentals/role-based-access-control
 severity: High
 targetTier: ControlPlane
 ---
