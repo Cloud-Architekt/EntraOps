@@ -1078,6 +1078,7 @@ Describe 'ServiceEM security and consistency' {
         }
 
         BeforeEach {
+            $Global:EntraOpsConfig = @{}
             $script:CurrentSub = $script:PreviousSub
             $script:SubAtContainer = $null
             Mock Get-AzContext { [pscustomobject]@{ Tenant = [pscustomobject]@{ Id = 'tenant-1' }; Subscription = [pscustomobject]@{ Id = $script:CurrentSub } } }
@@ -1205,6 +1206,7 @@ Describe 'ServiceEM security and consistency' {
 
         It 'validates the region only once along the landing zone path' {
             Mock Get-MgContext { [pscustomobject]@{ AuthType = 'AppOnly' } }
+            Mock Resolve-EntraOpsServiceEMDelegationGroup { '33333333-3333-3333-3333-333333333333' }
             New-EntraOpsSubscriptionLandingZone -DeploymentPrefix 'X' -AzureRegion 'westeurope' -SubscriptionId $script:TargetSub -GovernanceModel PerService 6>$null | Out-Null
 
             Should -Invoke Get-AzLocation -Times 1 -Exactly
