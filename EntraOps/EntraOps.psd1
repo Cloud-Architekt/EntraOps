@@ -10,7 +10,7 @@
     RootModule           = 'EntraOps.psm1'
 
     # Version number of this module.
-    ModuleVersion        = '1.2.1'
+    ModuleVersion        = '1.2.2'
 
     # Supported PSEditions
     CompatiblePSEditions = 'Core'
@@ -237,7 +237,7 @@
             IconUri      = 'https://www.entraops.com/entraops_icon.png'
 
             # ReleaseNotes of this module
-            ReleaseNotes = 'Adds MITRE ATT&CK, NIST SP 800-53, license and related product mappings to the finding rules and the EntraOps Maester Pack; makes the monthly Tenant Governance snapshot quota configurable (TenantGovernanceSnapshot.MonthlyResourceQuota); changes the severity of EO.3006, EO.3008 and EO.4009. Full changelog: https://github.com/Cloud-Architekt/EntraOps/blob/main/CHANGELOG.md'
+            ReleaseNotes = 'Imports exactly the installed version of a required module that meets the EntraOps requirement (an older copy earlier in PSModulePath or an outdated module already loaded in the session is no longer used silently); shows the AlternateObjectTierLevelAttributes warnings once instead of once per parallel thread or object. Full changelog: https://github.com/Cloud-Architekt/EntraOps/blob/main/CHANGELOG.md'
 
         } # End of PSData hashtable
 

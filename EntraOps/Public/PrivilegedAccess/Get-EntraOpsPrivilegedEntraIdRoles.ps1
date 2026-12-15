@@ -231,11 +231,21 @@ function Get-EntraOpsPrivilegedEntraIdRoles {
         }
     }
 
-    # Collect group IDs from Tenant Governance delegated admin assignments for principal resolution
-    $ActiveTgRelationships = $TgRelationships | Where-Object { $_.status -eq "active" }
+    # Collect group IDs from Tenant Governance delegated admin assignments for principal resolution.
+    # The API also returns relationships in which this tenant is the governing tenant; their delegated
+    # admin roles apply in the governed tenant, not here.
+    $ActiveTgRelationships = @($TgRelationships | Where-Object {
+            $_.status -eq "active" -and $_.governingTenantId -ne $TenantId -and
+            ([string]::IsNullOrEmpty($_.governedTenantId) -or $_.governedTenantId -eq $TenantId)
+        })
+    $StatusActiveTgRelationshipCount = @($TgRelationships | Where-Object { $_.status -eq "active" }).Count
+    $GoverningTgRelationshipCount = $StatusActiveTgRelationshipCount - $ActiveTgRelationships.Count
+    if ($GoverningTgRelationshipCount -gt 0) {
+        Write-Verbose "Skipped $GoverningTgRelationshipCount active Tenant Governance relationship(s) in which tenant $TenantId is the governing tenant"
+    }
 
     # Report Tenant Governance relationships that cannot participate in collection.
-    if (@($TgRelationships).Count -gt 0 -and @($ActiveTgRelationships).Count -eq 0) {
+    if (@($TgRelationships).Count -gt 0 -and $StatusActiveTgRelationshipCount -eq 0) {
         $AllStatuses = @($TgRelationships | ForEach-Object { $_.status }) | Select-Object -Unique
         Write-Warning "Found $(@($TgRelationships).Count) TG relationship(s) but none with status 'active'. Statuses found: $($AllStatuses -join ', ')"
         if ($null -ne $WarningMessages) {

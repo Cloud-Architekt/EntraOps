@@ -1091,6 +1091,7 @@ function Update-EntraOpsClassificationExplorerData {
             Write-Warning "git is unavailable or '$RepoRoot' is not a git working tree - writing empty history data."
         }
 
+        $pendingDate = (Get-Date).ToString('yyyy-MM-ddTHH:mm:sszzz')
         $historyResultSources = [ordered]@{}
         foreach ($key in $HistorySources.Keys) {
             $src = $HistorySources[$key]
@@ -1134,6 +1135,33 @@ function Update-EntraOpsClassificationExplorerData {
                     }
                     $prevIndex = $currIndex
                 }
+
+                # The bundle is generated before the classification update is committed, so include
+                # pending source changes; otherwise notifications always lag one update behind.
+                $sourceFile = Join-Path $RepoRoot $src.file
+                $pendingStatus = & git -C $RepoRoot status --porcelain -- $src.file 2>$null
+                if ($LASTEXITCODE -eq 0 -and $pendingStatus -and (Test-Path -LiteralPath $sourceFile -PathType Leaf)) {
+                    $parsedHist = $null
+                    try { $parsedHist = Get-Content -LiteralPath $sourceFile -Raw -Encoding UTF8 | ConvertFrom-Json } catch { $parsedHist = $null }
+                    $currIndex = ConvertTo-HistoryIndex -Parsed $parsedHist -Kind $src.kind
+                    $diff = Compare-HistoryIndex -Previous $prevIndex -Current $currIndex -Kind $src.kind
+                    $blob = [string](& git -C $RepoRoot hash-object -- $src.file 2>$null)
+                    if ($LASTEXITCODE -eq 0 -and $blob.Length -ge 10 -and
+                        ($diff.added.Count -gt 0 -or $diff.removed.Count -gt 0 -or $diff.changed.Count -gt 0)) {
+                        $author = [string](& git -C $RepoRoot config user.name 2>$null)
+                        $commits.Add([ordered]@{
+                                sha     = 'wt-' + $blob.Substring(0, 10)
+                                base    = $(if ($commits.Count -gt 0) { $commits[$commits.Count - 1].sha } else { '' })
+                                blob    = $blob
+                                date    = $pendingDate
+                                author  = $author
+                                subject = 'Classification update'
+                                added   = $diff.added
+                                removed = $diff.removed
+                                changed = $diff.changed
+                            }) | Out-Null
+                    }
+                }
             }
 
             $historyResultSources[$key] = [ordered]@{
@@ -1152,17 +1180,44 @@ function Update-EntraOpsClassificationExplorerData {
             foreach ($sourceProperty in @($previousHistory.sources.PSObject.Properties)) {
                 $previousCommits = @($sourceProperty.Value.commits)
                 if ($previousCommits.Count -gt 0 -and $previousCommits[-1].sha) {
-                    $previousHeads[$sourceProperty.Name] = [string]$previousCommits[-1].sha
+                    $previousHead = $previousCommits[-1]
+                    $previousHeadSha = [string]$previousHead.sha
+                    if ($previousHeadSha -like 'wt-*' -and $historyResultSources.Contains($sourceProperty.Name)) {
+                        # Map a previously pending entry to the commit that later recorded the same content.
+                        $headProps = $previousHead.PSObject.Properties.Name
+                        $resolvedHead = $(if ($headProps -contains 'base') { [string]$previousHead.base } else { '' })
+                        $pendingBlob = $(if ($headProps -contains 'blob') { [string]$previousHead.blob } else { '' })
+                        $sourceFileRel = $historyResultSources[$sourceProperty.Name].file
+                        $afterBase = [string]::IsNullOrEmpty($resolvedHead)
+                        foreach ($commit in @($historyResultSources[$sourceProperty.Name].commits)) {
+                            if (-not $afterBase) { $afterBase = ($commit.sha -eq $resolvedHead); continue }
+                            if ($commit.sha -eq $previousHeadSha) { $resolvedHead = $commit.sha; break }
+                            if ($commit.sha -like 'wt-*' -or -not $pendingBlob) { continue }
+                            $commitBlob = [string](& git -C $RepoRoot rev-parse "$($commit.sha):$sourceFileRel" 2>$null)
+                            if ($commitBlob -eq $pendingBlob) { $resolvedHead = $commit.sha; break }
+                        }
+                        $previousHeadSha = $resolvedHead
+                    }
+                    $previousHeads[$sourceProperty.Name] = $previousHeadSha
                 }
             }
         }
         $currentHeads = @{}
+        $changeSetParts = @{}
         $notificationSourceKeys = New-Object System.Collections.Generic.List[string]
         $fallbackNotificationSourceKeys = @{}
         foreach ($sourceKey in $historyResultSources.Keys) {
             $currentCommits = @($historyResultSources[$sourceKey].commits)
             if ($currentCommits.Count -eq 0 -or -not $currentCommits[-1].sha) { continue }
             $currentHeads[$sourceKey] = [string]$currentCommits[-1].sha
+            # Content-based id: a pending update and its later commit keep the same read state.
+            $changeSetParts[$sourceKey] = $currentHeads[$sourceKey]
+            if ($currentHeads[$sourceKey] -like 'wt-*') {
+                $changeSetParts[$sourceKey] = $currentHeads[$sourceKey].Substring(3)
+            } else {
+                $headBlob = [string](& git -C $RepoRoot rev-parse "$($currentHeads[$sourceKey]):$($historyResultSources[$sourceKey].file)" 2>$null)
+                if ($LASTEXITCODE -eq 0 -and $headBlob.Length -ge 10) { $changeSetParts[$sourceKey] = $headBlob.Substring(0, 10) }
+            }
             if ($previousHeads.ContainsKey($sourceKey) -and $previousHeads[$sourceKey] -ne $currentHeads[$sourceKey]) {
                 $notificationSourceKeys.Add($sourceKey) | Out-Null
             }
@@ -1190,7 +1245,7 @@ function Update-EntraOpsClassificationExplorerData {
                 }
             }
         }
-        $notificationChangeSetId = (@($currentHeads.Keys | Sort-Object | ForEach-Object { "${_}:$($currentHeads[$_])" }) -join '|')
+        $notificationChangeSetId = (@($changeSetParts.Keys | Sort-Object | ForEach-Object { "${_}:$($changeSetParts[$_])" }) -join '|')
         if ([string]::IsNullOrWhiteSpace($notificationChangeSetId)) { $notificationChangeSetId = 'none' }
 
         $historyObj = [ordered]@{

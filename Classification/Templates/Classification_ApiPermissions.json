@@ -412,6 +412,7 @@
           "APIConnectors.ReadWrite.All",
           "ExternalUserProfile.ReadWrite.All",
           "IdentityUserFlow.ReadWrite.All",
+          "LifecyclePolicies-Guests.ReadWrite.All",
           "PendingExternalUserProfile.ReadWrite.All",
           "Policy.ReadWrite.ExternalIdentities",
           "Policy.ReadWrite.TrustFramework",
@@ -428,7 +429,7 @@
           "/"
         ],
         "RoleDefinitionActions": [
-          "LifecyclePolicies-Guests.ReadWrite.All"
+          "LifecyclePolicies-Guests.ReadWrite"
         ]
       },
       {
@@ -531,6 +532,9 @@
         "RoleDefinitionActions": [
           "AttackSimulation.ReadWrite.All",
           "AuditActivity.Write",
+          "AutomationIntegrations.ReadWrite.All",
+          "AutomationPlaybooks.ReadWrite.All",
+          "AutomationPlaybooks.ReadWriteExecutions.All",
           "AutomationRules.ReadWrite.All",
           "CaseManagement.ConfigManage.All",
           "CaseManagement.ReadWrite.All",
@@ -947,6 +951,32 @@
         "RoleDefinitionActions": [
           "MCP.NetworkAccess-Reports.Read.All"
         ]
+      },
+      {
+        "Category": "Microsoft.ThreatProtection",
+        "Service": "Global Security and Compliance Management",
+        "ResourceAppId": "8ee8fdad-f234-4243-8f3b-15c294843740",
+        "ResourceScope": "Application",
+        "RoleAssignmentScopeName": [
+          "/"
+        ],
+        "RoleDefinitionActions": [
+          "CustomDetections.ReadWrite.All",
+          "Incident.ReadWrite.All"
+        ]
+      },
+      {
+        "Category": "Microsoft.ThreatProtection",
+        "Service": "Global Security and Compliance Management",
+        "ResourceAppId": "8ee8fdad-f234-4243-8f3b-15c294843740",
+        "ResourceScope": "Delegation",
+        "RoleAssignmentScopeName": [
+          "/"
+        ],
+        "RoleDefinitionActions": [
+          "CustomDetections.ReadWrite",
+          "Incident.ReadWrite"
+        ]
       }
     ]
   },
@@ -1027,7 +1057,6 @@
           "/"
         ],
         "RoleDefinitionActions": [
-          "AppCertTrustConfiguration.Read.All",
           "ConsentRequest.Read"
         ]
       },
@@ -1157,6 +1186,7 @@
           "CopilotCostManagement-Policy.Read.All",
           "CopilotCostManagement-Policy.ReadWrite.All",
           "CopilotCostManagement-Reports.Read.All",
+          "CopilotCostManagement-UserData.Read.All",
           "CopilotCostManagement.Read.All",
           "CopilotPackages.Read.All",
           "CopilotPackages.ReadWrite.All",
@@ -1176,7 +1206,6 @@
           "CopilotConversation.Delete",
           "CopilotCostManagement-CreditReq.Read.All",
           "CopilotCostManagement-CreditReq.ReadWrite.All",
-          "CopilotCostManagement-UserData.Read.All",
           "CopilotSettings-LimitedMode.Read",
           "CopilotSettings-LimitedMode.ReadWrite"
         ]
@@ -1431,6 +1460,7 @@
           "/"
         ],
         "RoleDefinitionActions": [
+          "DynamicPermissionSubjectAccess.ReadWrite",
           "EntitlementMgmt-SubjectAccess.ReadWrite"
         ]
       },
@@ -2373,6 +2403,9 @@
           "AuditLogsQuery-OneDrive.Read.All",
           "AuditLogsQuery-SharePoint.Read.All",
           "AuditLogsQuery.Read.All",
+          "AutomationIntegrations.Read.All",
+          "AutomationPlaybooks.Read.All",
+          "AutomationPlaybooks.ReadExecutions.All",
           "AutomationRules.Read.All",
           "CaseManagement.Read.All",
           "ChangeManagement.Read.All",
@@ -2559,8 +2592,29 @@
           "/"
         ],
         "RoleDefinitionActions": [
-          "ExternalConnection.ReadWrite.All",
           "Sites.FullControl.All"
+        ]
+      },
+      {
+        "Category": "Microsoft.GraphConnectorService",
+        "Service": "Graph Connectors",
+        "ResourceAppId": "56c1da01-2129-48f7-9355-af6d59d42766",
+        "ResourceScope": "All",
+        "RoleAssignmentScopeName": [
+          "/"
+        ],
+        "RoleDefinitionActions": [
+          "ExternalConnection.Read.All",
+          "ExternalConnection.Read.OwnedBy",
+          "ExternalConnection.ReadWrite.All",
+          "ExternalConnection.ReadWrite.OwnedBy",
+          "ExternalConnectionSetting.Read.OwnedBy",
+          "ExternalConnectionSetting.ReadWrite.OwnedBy",
+          "ExternalItem.Read.All",
+          "ExternalItem.Read.OwnedBy",
+          "ExternalItem.ReadWrite.All",
+          "ExternalItem.ReadWrite.OwnedBy",
+          "WebhookData.Read.All"
         ]
       },
       {
@@ -2574,6 +2628,19 @@
         "RoleDefinitionActions": [
           "AdvancedHunting.Read.All",
           "Incident.Read.All"
+        ]
+      },
+      {
+        "Category": "Microsoft.ThreatProtection",
+        "Service": "Security and Compliance",
+        "ResourceAppId": "8ee8fdad-f234-4243-8f3b-15c294843740",
+        "ResourceScope": "Delegation",
+        "RoleAssignmentScopeName": [
+          "/"
+        ],
+        "RoleDefinitionActions": [
+          "AdvancedHunting.Read",
+          "Incident.Read"
         ]
       },
       {
@@ -2727,13 +2794,17 @@
           "DelegatedAdminRelationship.Read.All",
           "DelegatedPermissionGrant.Read.All",
           "DirectoryRecommendations.Read.All",
+          "DynamicPermissionAssignments.Read.All",
+          "DynamicPermissionRequests.Read.All",
+          "DynamicPermissions.Read.DetectionAndRemediation",
+          "DynamicPermissionSessions.Read.All",
           "EntitlementManagement.Read.All",
           "EventListener.Read.All",
           "ExternalUserProfile.Read.All",
           "Group-XTenantIdentitySync.Read.All",
           "IdentityUserFlow.Read.All",
-          "IdentityNotifications.Read.All",
           "LifecyclePolicies-AgentId.Read.All",
+          "LifecyclePolicies-Guests.Read.All",
           "LifecycleWorkflows-CustomExt.Read.All",
           "LifecycleWorkflows-Reports.Read.All",
           "LifecycleWorkflows-Workflow.Read.All",
@@ -2773,6 +2844,7 @@
           "ResourcePolicyConfiguration.Read.All",
           "ResourcePolicyDefinition.Read.All",
           "ResourcePolicyEvaluation.Read.All",
+          "ResourcePolicyEvaluationEvent.Read.All",
           "RoleAssignmentSchedule.Read.Directory",
           "RoleEligibilitySchedule.Read.Directory",
           "RoleManagement.Read.Defender",
@@ -2814,12 +2886,10 @@
         ],
         "RoleDefinitionActions": [
           "AgreementAcceptance.Read",
-          "ConsentRequest.Read",
           "CrossTenantUserProfileSharing.Read",
-          "LifecyclePolicies-Guests.Read.All",
+          "LifecyclePolicies-Guests.Read",
           "LockboxRequest.Read.All",
           "LockboxSettings.Read.All",
-          "ManagedTenants.Read.All",
           "Subscription.Read.All"
         ]
       },
@@ -2908,7 +2978,8 @@
           "/"
         ],
         "RoleDefinitionActions": [
-          "MCP.AccessReview.Read.All"
+          "MCP.AccessReview.Read.All",
+          "MCP.EntitlementMgmt-SubjectAccess.ReadWrite"
         ]
       },
       {
@@ -2925,7 +2996,9 @@
           "MCP.IdentityRiskyServicePrincipal.Read.All",
           "MCP.IdentityRiskyUser.Read.All",
           "MCP.ProvisioningLog.Read.All",
-          "MCP.Reports.Read.All"
+          "MCP.Reports.Read.All",
+          "MCP.SecurityAlert.Read.All",
+          "MCP.SecurityIncident.Read.All"
         ]
       },
       {
@@ -2949,6 +3022,7 @@
           "/"
         ],
         "RoleDefinitionActions": [
+          "MCP.DelegatedPermissionGrant.Read.All",
           "MCP.DirectoryRecommendations.Read.All",
           "MCP.EntitlementManagement.Read.All",
           "MCP.LifecycleWorkflows-CustomExt.Read.All",
@@ -2974,6 +3048,44 @@
         ],
         "RoleDefinitionActions": [
           "MCP.HealthMonitoringAlert.Read.All"
+        ]
+      },
+      {
+        "Category": "Microsoft.MCPServerForEnterprise",
+        "Service": "Microsoft 365 Platform Management",
+        "ResourceAppId": "e8c77dc2-69b3-43f4-bc51-3213c9d915b4",
+        "ResourceScope": "Delegation",
+        "RoleAssignmentScopeName": [
+          "/"
+        ],
+        "RoleDefinitionActions": [
+          "MCP.OrgContact.Read.All"
+        ]
+      },
+      {
+        "Category": "Microsoft.MCPServerForEnterprise",
+        "Service": "Support and Service Health",
+        "ResourceAppId": "e8c77dc2-69b3-43f4-bc51-3213c9d915b4",
+        "ResourceScope": "Delegation",
+        "RoleAssignmentScopeName": [
+          "/"
+        ],
+        "RoleDefinitionActions": [
+          "MCP.ServiceHealth.Read.All",
+          "MCP.ServiceMessage.Read.All"
+        ]
+      },
+      {
+        "Category": "Microsoft.Forms",
+        "Service": "Microsoft Forms",
+        "ResourceAppId": "c9a559d2-7aab-4f13-a6ed-e7e9c52aec87",
+        "ResourceScope": "Application",
+        "RoleAssignmentScopeName": [
+          "/"
+        ],
+        "RoleDefinitionActions": [
+          "Forms.Read.All",
+          "Forms.ReadWrite.All"
         ]
       }
     ]
@@ -3559,7 +3671,10 @@
           "/"
         ],
         "RoleDefinitionActions": [
-          "Forms.ReadWrite"
+          "Forms.Read",
+          "Forms.ReadWrite",
+          "Responses.Read.All",
+          "Responses.ReadWrite"
         ]
       },
       {
@@ -3719,13 +3834,27 @@
           "MCP.Application.Read.All",
           "MCP.Device.Read.All",
           "MCP.Domain.Read.All",
+          "MCP.Group.Read.All",
           "MCP.GroupMember.Read.All",
+          "MCP.GroupSettings.Read.All",
           "MCP.LicenseAssignment.Read.All",
           "MCP.Organization.Read.All",
           "MCP.RoleManagement.Read.Directory",
           "MCP.Server.Access",
           "MCP.User.Read.All",
           "MCP.UserAuthenticationMethod.Read.All"
+        ]
+      },
+      {
+        "Category": "Microsoft.GraphConnectorService",
+        "Service": "Default Member",
+        "ResourceAppId": "56c1da01-2129-48f7-9355-af6d59d42766",
+        "ResourceScope": "Delegation",
+        "RoleAssignmentScopeName": [
+          "/"
+        ],
+        "RoleDefinitionActions": [
+          "McpTools.Execute"
         ]
       }
     ]

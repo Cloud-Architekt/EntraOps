@@ -28,4 +28,5 @@ Retrieving an App Service or Function App publishing profile, usable publishing 
 - Azure | Contributor
 
 ## References
+- Karl Fosaaen (NetSPI) — Talk recording (YouTube) | https://www.youtube.com/watch?v=CUTwkuiRgqg
 - MITRE ATT&CK T1648 — Serverless Execution | https://attack.mitre.org/techniques/T1648/

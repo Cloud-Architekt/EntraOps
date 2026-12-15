@@ -7,7 +7,7 @@ targetTier: ManagementPlane
 ---
 
 ## Summary
-The Office 365 Exchange Online full_access_as_app application permission grants an app the ability to access and act on every mailbox in the tenant by default, reading and sending mail as any user unless constrained by an Application Access Policy or RBAC for Applications. This is a data-plane "read all email" primitive heavily used in real intrusions (for example the Midnight Blizzard / Nobelium compromise of Microsoft executive mailboxes). Because it defaults to unscoped tenant-wide access, an over-privileged or compromised app becomes a mass email-exfiltration channel.
+The Office 365 Exchange Online full_access_as_app application permission grants an app the ability to access and act on every mailbox in the tenant by default, reading and sending mail as any user unless an Application Access Policy constrains the grant. Exchange Online RBAC for Applications cannot restrict this Entra grant — its role assignments are an additional, cumulative source of mailbox access. This is a data-plane "read all email" primitive heavily used in real intrusions (for example the Midnight Blizzard / Nobelium compromise of Microsoft executive mailboxes). Because it defaults to unscoped tenant-wide access, an over-privileged or compromised app becomes a mass email-exfiltration channel.
 
 ## Prerequisite
 Control of a service principal granted full_access_as_app (for example a stolen credential on a legacy / test OAuth app), with admin consent already in place.

@@ -7,8 +7,7 @@
                 "Category": "Microsoft.IdentityGovernance",
                 "Service": "Entitlement Management",
                 "RoleAssignmentScopeName": [
-                    "/AccessPackageCatalog/*",
-                    "/AccessPackage/*"
+                    "/AccessPackageCatalog/*"
                 ],
                 "ExcludedRoleAssignmentScopeName": [
                     <Tier0ExcludedIdGovScope>
@@ -47,8 +46,7 @@
                 "Service": "Entitlement Management",
                 "RoleAssignmentScopeName": [
                     "/",
-                    "/AccessPackageCatalog/*",
-                    "/AccessPackage/*"
+                    "/AccessPackageCatalog/*"
                 ],
                 "ExcludedRoleAssignmentScopeName": [
                     <Tier2IncludedIdGovScope>

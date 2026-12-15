@@ -4,7 +4,10 @@
 
 .DESCRIPTION
     Install PowerShell module if it's not already available on the client, agent or runner.
-    A module that is already loaded in the session is used without scanning the module paths. Without
+    A module that is already loaded in the session with a matching version is used without scanning the module
+    paths. An already loaded module with a non-matching version stops with an error, because its assemblies cannot
+    be replaced within the same session. Otherwise exactly the installed copy that satisfies the version
+    requirement is imported, even when an older copy is found earlier in PSModulePath. Without
     -MinimalVersion and -RequiredVersion, the version requirement of EntraOps for the module is used
     (Az.Accounts, Az.Resources, Microsoft.Graph.Authentication and the pinned SentinelEnrichment).
 
@@ -20,8 +23,8 @@
     this version is already available, even if a newer version is published.
 
 .PARAMETER Import
-    Import the module in the global scope after the check. With an exact version, that version is imported even
-    when a newer one is installed (PowerShell would otherwise load the newest one on the first command).
+    Retained for compatibility. The validated module version is always imported in the global scope, because
+    PowerShell could otherwise load another installed version on the first command.
 
 .NOTES
     Adapted from TJ Galama's Stack Overflow answer:
@@ -67,14 +70,28 @@ function Install-EntraOpsRequiredModule {
     elseif (-not [string]::IsNullOrWhiteSpace($MinimalVersion)) { "latest version, $MinimalVersion or later required" }
     else { 'latest version' }
 
-    # A module loaded in this session (e.g. Az.Accounts imported by the pipeline task) needs no module path scan
-    $module = Get-Module -Name $ModuleName | Where-Object { & $IsMatchingVersion $_ } | Sort-Object Version | Select-Object -Last 1
-    if ($null -eq $module) {
-        $module = Get-Module -Name $ModuleName -ListAvailable |
+    $FindAvailableModule = {
+        Get-Module -Name $ModuleName -ListAvailable |
         Where-Object { & $IsMatchingVersion $_ } |
         Sort-Object Version |
         Select-Object -Last 1
     }
+
+    # A module loaded in this session (e.g. Az.Accounts imported by the pipeline task) needs no module path scan
+    $loadedModules = @(Get-Module -Name $ModuleName)
+    $loadedModule = $loadedModules | Where-Object { & $IsMatchingVersion $_ } | Sort-Object Version | Select-Object -Last 1
+    if ($null -ne $loadedModule) {
+        Write-Output ('Module {0} (v{1}) is available.' -f $ModuleName, $loadedModule.Version)
+        return
+    }
+    if ($loadedModules.Count -gt 0) {
+        # Binary modules (Az.Accounts, Microsoft.Graph.Authentication) cannot load a second version of their
+        # assemblies into the same process, so a newer installed version would never actually be used.
+        $RequirementLabel = if (-not [string]::IsNullOrWhiteSpace($RequiredVersion)) { "version $RequiredVersion" } else { "version $MinimalVersion or later" }
+        throw ('Module {0} v{1} is already loaded in this session, but EntraOps requires {2}. Start a new PowerShell session (or remove the outdated module from the session) before running EntraOps.' -f $ModuleName, (($loadedModules.Version | Sort-Object -Unique) -join ', '), $RequirementLabel)
+    }
+
+    $module = & $FindAvailableModule
     if ($null -ne $module) {
         Write-Output ('Module {0} (v{1}) is available.' -f $ModuleName, $module.Version)
     } elseif (Get-Command -Name 'Install-PSResource' -ErrorAction SilentlyContinue) {
@@ -109,9 +126,19 @@ function Install-EntraOpsRequiredModule {
         }
     }
 
-    if ($Import) {
+    if ($null -eq $module) {
+        $module = & $FindAvailableModule
+    }
+
+    # Import exactly the validated copy: by name, PowerShell loads the module from the first PSModulePath entry
+    # that contains it, which can be an older copy than the one that satisfied the version check.
+    if ($null -ne $module -and -not [string]::IsNullOrWhiteSpace($module.Path)) {
+        Import-Module -Name $module.Path -Global -ErrorAction Stop -WarningAction SilentlyContinue
+    } else {
         $ImportVersion = @{}
-        if (-not [string]::IsNullOrWhiteSpace($RequiredVersion)) {
+        if ($null -ne $module) {
+            $ImportVersion['RequiredVersion'] = [string]$module.Version
+        } elseif (-not [string]::IsNullOrWhiteSpace($RequiredVersion)) {
             $ImportVersion['RequiredVersion'] = $RequiredVersion
         } elseif (-not [string]::IsNullOrWhiteSpace($MinimalVersion)) {
             $ImportVersion['MinimumVersion'] = $MinimalVersion

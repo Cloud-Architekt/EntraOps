@@ -342,8 +342,9 @@ function Connect-EntraOps {
             Install-EntraOpsRequiredModule -ModuleName $ModuleName
         }
 
-        # The Microsoft Graph SDK is only required (and installed) when it is actually used
-        if (-not $__EntraOpsSession['UseInvokeRestMethodOnly'] -and -not (Get-Module -Name 'Microsoft.Graph.Authentication')) {
+        # The Microsoft Graph SDK is only required (and installed) when it is actually used.
+        # An already loaded module is version-checked as well, so an outdated one is not used silently.
+        if (-not $__EntraOpsSession['UseInvokeRestMethodOnly']) {
             Install-EntraOpsRequiredModule -ModuleName 'Microsoft.Graph.Authentication'
         }
         # Read before sign-in: optional write scopes depend on the features enabled in EntraOpsConfig.json

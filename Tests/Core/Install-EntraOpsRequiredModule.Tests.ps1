@@ -20,6 +20,7 @@ Describe 'Install-EntraOpsRequiredModule' {
     BeforeEach {
         Mock Install-PSResource {}
         Mock Write-Warning {}
+        Mock Import-Module {}
     }
 
     It 'uses a loaded module without scanning the module paths' {
@@ -28,6 +29,17 @@ Describe 'Install-EntraOpsRequiredModule' {
 
         Install-EntraOpsRequiredModule -ModuleName 'Az.Accounts' -MinimalVersion '2.19.0' | Should -Be 'Module Az.Accounts (v5.5.4) is available.'
         Should -Invoke Install-PSResource -Times 0 -Exactly
+        Should -Invoke Import-Module -Times 0 -Exactly
+    }
+
+    It 'stops when an outdated version is already loaded even though a matching version is installed' {
+        Mock Get-Module { New-TestModuleInfo -Name 'Az.Accounts' -Version '2.0.0' } -ParameterFilter { -not $ListAvailable }
+        Mock Get-Module { New-TestModuleInfo -Name 'Az.Accounts' -Version '5.5.4' } -ParameterFilter { $ListAvailable }
+
+        { Install-EntraOpsRequiredModule -ModuleName 'Az.Accounts' -MinimalVersion '5.4.0' } |
+        Should -Throw '*Az.Accounts v2.0.0 is already loaded*version 5.4.0 or later*new PowerShell session*'
+        Should -Invoke Install-PSResource -Times 0 -Exactly
+        Should -Invoke Import-Module -Times 0 -Exactly
     }
 
     It 'installs exactly the required version when only other versions are available' {
@@ -65,5 +77,28 @@ Describe 'Install-EntraOpsRequiredModule' {
 
         Should -Invoke Install-PSResource -Times 1 -Exactly -ParameterFilter { $Name -eq 'SentinelEnrichment' -and $Version -eq '[0.2.2]' }
         Should -Invoke Import-Module -Times 1 -Exactly -ParameterFilter { $Name -eq 'SentinelEnrichment' -and $RequiredVersion -eq '0.2.2' -and $Global }
+    }
+}
+
+Describe 'Install-EntraOpsRequiredModule module selection' {
+    It 'imports the validated version when an older copy is found first in PSModulePath' {
+        $moduleName = 'EntraOpsVersionProbe'
+        foreach ($entry in @(@{ Root = 'first'; Version = '1.0.0' }, @{ Root = 'second'; Version = '3.0.0' })) {
+            $moduleBase = Join-Path $TestDrive "$($entry.Root)/$moduleName/$($entry.Version)"
+            New-Item -ItemType Directory -Path $moduleBase -Force | Out-Null
+            "function Get-EntraOpsVersionProbe { '$($entry.Version)' }" | Set-Content -Path (Join-Path $moduleBase "$moduleName.psm1")
+            New-ModuleManifest -Path (Join-Path $moduleBase "$moduleName.psd1") -RootModule "$moduleName.psm1" -ModuleVersion $entry.Version -FunctionsToExport 'Get-EntraOpsVersionProbe'
+        }
+        $previousModulePath = $env:PSModulePath
+        try {
+            $env:PSModulePath = @((Join-Path $TestDrive 'first'), (Join-Path $TestDrive 'second'), $previousModulePath) -join [System.IO.Path]::PathSeparator
+            Install-EntraOpsRequiredModule -ModuleName $moduleName -MinimalVersion '2.0.0' | Should -Be "Module $moduleName (v3.0.0) is available."
+
+            Get-EntraOpsVersionProbe | Should -Be '3.0.0'
+            @(Get-Module -Name $moduleName).Version | Should -Be @([version]'3.0.0')
+        } finally {
+            Get-Module -Name $moduleName | Remove-Module -Force
+            $env:PSModulePath = $previousModulePath
+        }
     }
 }
