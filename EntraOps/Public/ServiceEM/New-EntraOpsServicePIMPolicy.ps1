@@ -25,8 +25,7 @@
     When ServiceGroups contains no admin group, returns an empty array without error.
 
     The member policy assignment of a new group and its policy object can appear with a delay, so the
-    lookup is retried until it returns the assignment. A 404 during the lookup is retried only for
-    groups created by the current provisioning run. The update is retried while Graph returns 404.
+    lookup waits for the assignment, including while Graph returns 404. The update also retries 404.
     All admin groups are processed; if the assignment lookup fails, no assignment appears or the update
     fails for any group, the cmdlet then throws one error that lists every failed group.
 
@@ -40,10 +39,6 @@
 
 .PARAMETER logPrefix
     Text prepended to verbose messages. Defaults to the function name.
-
-.PARAMETER NewlyCreatedGroupIds
-    IDs of groups created by the current provisioning run. Only these IDs are eligible for a retry
-    when Graph returns 404 during the policy assignment lookup.
 
 .EXAMPLE
     New-EntraOpsServicePIMPolicy -ServiceGroups $ownedGroups
@@ -66,9 +61,7 @@ function New-EntraOpsServicePIMPolicy {
 
         [string]$ServiceName = "",
 
-        [string]$logPrefix = "[$($MyInvocation.MyCommand)]",
-
-        [string[]]$NewlyCreatedGroupIds = @()
+        [string]$logPrefix = "[$($MyInvocation.MyCommand)]"
     )
 
     begin {
@@ -175,14 +168,13 @@ function New-EntraOpsServicePIMPolicy {
 
             # Policy assignments of a newly created group appear with a delay after PIM onboarding
             $assignmentState = @{ Assignment = $null; LastNotFound = $null }
-            $retryNotFound = $group.Id -in $NewlyCreatedGroupIds
             try {
                 Write-Verbose "$logPrefix Looking up PIM Policies with Assignments"
                 $assignmentReady = Wait-EntraOpsServiceEMCondition -Activity "PIM policy assignment for $($group.DisplayName)" -MaxWaitSeconds 60 -logPrefix $logPrefix -Condition {
                     try {
-                        $assignmentState.Assignment = Invoke-EntraOpsMsGraphQuery -Method GET -Uri "/v1.0/policies/roleManagementPolicyAssignments?`$filter=scopeId eq '$($group.Id)' and scopeType eq 'Group'" -OutputType PSObject -DisableCache -ThrowOnFailure -SuppressNotFoundWarning:$retryNotFound
+                        $assignmentState.Assignment = Invoke-EntraOpsMsGraphQuery -Method GET -Uri "/v1.0/policies/roleManagementPolicyAssignments?`$filter=scopeId eq '$($group.Id)' and scopeType eq 'Group'" -OutputType PSObject -DisableCache -ThrowOnFailure -SuppressNotFoundWarning
                     } catch {
-                        if ($retryNotFound -and $_.Exception.Data['StatusCode'] -eq 404) {
+                        if ($_.Exception.Data['StatusCode'] -eq 404) {
                             $assignmentState.LastNotFound = $_.Exception.Message
                             return $false
                         }

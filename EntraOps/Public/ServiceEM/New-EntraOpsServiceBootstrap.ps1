@@ -627,7 +627,7 @@ ManagementPlane,Admins,
             if ($pimGroups.Count -gt 0) {
                 Write-Progress -Id $progressId -Activity $progressActivity -Status 'Configuring PIM for Groups'
                 Write-Verbose "$logPrefix Processing PIM for Groups policies"
-                $report.PimPolicies = New-EntraOpsServicePIMPolicy -ServiceGroups $pimGroups -ServiceName $ServiceName -NewlyCreatedGroupIds $CreatedGroupIds.ToArray()
+                $report.PimPolicies = New-EntraOpsServicePIMPolicy -ServiceGroups $pimGroups -ServiceName $ServiceName
                 Write-Verbose "$logPrefix Service PIM Policy IDs: $($report.PimPolicies.Id|ConvertTo-Json -Compress)"
             }
 
