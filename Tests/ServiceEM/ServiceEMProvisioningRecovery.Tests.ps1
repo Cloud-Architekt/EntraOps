@@ -119,6 +119,11 @@ Describe 'ServiceEM interrupted provisioning recovery' {
         $script:Created.Count | Should -Be 6
         $script:Groups.Count | Should -Be 3
         $script:Resources.Count | Should -Be 3
+        Should -Invoke New-EntraOpsServicePIMPolicy -Times 1 -Exactly -ParameterFilter {
+            $NewlyCreatedGroupIds.Count -eq 3 -and
+            (@($NewlyCreatedGroupIds | Where-Object { $script:Groups.ContainsKey($_) }).Count -eq 3) -and
+            $ServiceGroups.Count -eq 1 -and $ServiceGroups[0].Id -in $NewlyCreatedGroupIds
+        }
     }
 
     It 'cleans up groups created before a later group creation fails' {

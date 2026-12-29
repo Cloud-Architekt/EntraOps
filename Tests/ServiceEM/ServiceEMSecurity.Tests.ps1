@@ -3281,6 +3281,62 @@ Describe 'ServiceEM security and consistency' {
             Should -Invoke Invoke-EntraOpsMsGraphQuery -ParameterFilter { $Method -eq 'GET' -and -not $DisableCache } -Times 0 -Exactly
         }
 
+        It 'retries a policy assignment GET that returns 404 for a group created in this run' {
+            Mock Start-Sleep { $script:ServiceEMNow = $script:ServiceEMNow.AddSeconds($Seconds) }
+            $script:GetCalls = 0
+            Mock Invoke-EntraOpsMsGraphQuery -ParameterFilter { $Method -eq 'GET' } {
+                $script:GetCalls++
+                if ($script:GetCalls -eq 1) {
+                    $ex = [System.InvalidOperationException]::new('Policy assignment not found')
+                    $ex.Data['StatusCode'] = 404
+                    throw $ex
+                }
+                [pscustomobject]@{ Id = 'assignment-member'; PolicyId = 'policy-id' }
+            }
+            Mock Invoke-EntraOpsMsGraphQuery -ParameterFilter { $Method -eq 'PATCH' } { }
+
+            $group = [pscustomobject]@{ Id = 'group-id'; DisplayName = 'SG-Test-ControlPlane-Admins' }
+            (New-EntraOpsServicePIMPolicy -ServiceGroups $group -NewlyCreatedGroupIds 'group-id').Id | Should -Be 'assignment-member'
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -ParameterFilter { $Method -eq 'GET' -and $DisableCache -and $ThrowOnFailure -and $SuppressNotFoundWarning } -Times 2 -Exactly
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -ParameterFilter { $Method -eq 'PATCH' } -Times 1 -Exactly
+        }
+
+        It 'fails immediately on <Status> when the group is new: <New>' -TestCases @(
+            @{ Status = 403; New = $true }
+            @{ Status = 404; New = $false }
+        ) {
+            param($Status, $New)
+            $script:LookupFailureStatus = $Status
+            Mock Invoke-EntraOpsMsGraphQuery {
+                $ex = [System.InvalidOperationException]::new("HTTP $script:LookupFailureStatus")
+                $ex.Data['StatusCode'] = $script:LookupFailureStatus
+                throw $ex
+            }
+
+            $group = [pscustomobject]@{ Id = 'group-id'; DisplayName = 'SG-Test-ControlPlane-Admins' }
+            $freshIds = if ($New) { 'group-id' } else { 'other-group' }
+            { New-EntraOpsServicePIMPolicy -ServiceGroups $group -NewlyCreatedGroupIds $freshIds 3>$null } |
+                Should -Throw "*policy assignment lookup failed: HTTP $Status*"
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -ParameterFilter { $Method -eq 'GET' } -Times 1 -Exactly
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -ParameterFilter { $Method -eq 'PATCH' } -Times 0 -Exactly
+        }
+
+        It 'stops retrying a fresh group at the existing deadline and reports the last 404' {
+            Mock Start-Sleep { $script:ServiceEMNow = $script:ServiceEMNow.AddSeconds($Seconds) }
+            $start = $script:ServiceEMNow
+            Mock Invoke-EntraOpsMsGraphQuery {
+                $ex = [System.InvalidOperationException]::new('ResourceNotFound')
+                $ex.Data['StatusCode'] = 404
+                throw $ex
+            }
+
+            $group = [pscustomobject]@{ Id = 'group-id'; DisplayName = 'SG-Test-ControlPlane-Admins' }
+            { New-EntraOpsServicePIMPolicy -ServiceGroups $group -NewlyCreatedGroupIds 'group-id' 3>$null } |
+                Should -Throw '*wait timed out*Last 404: ResourceNotFound*'
+            ($script:ServiceEMNow - $start).TotalSeconds | Should -Be 60
+            Should -Invoke Invoke-EntraOpsMsGraphQuery -ParameterFilter { $Method -eq 'PATCH' } -Times 0 -Exactly
+        }
+
         It 'fails when the policy PATCH keeps returning 404 until the wait times out' {
             Mock Start-Sleep { $script:ServiceEMNow = $script:ServiceEMNow.AddSeconds($Seconds) }
             Mock Invoke-EntraOpsMsGraphQuery {
