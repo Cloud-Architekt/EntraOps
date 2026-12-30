@@ -25,7 +25,7 @@
     When ServiceGroups contains no admin group, returns an empty array without error.
 
     The member policy assignment of a new group and its policy object can appear with a delay, so the
-    lookup is retried until it returns the assignment and the update is retried while Graph returns 404.
+    lookup waits for the assignment, including while Graph returns 404. The update also retries 404.
     All admin groups are processed; if the assignment lookup fails, no assignment appears or the update
     fails for any group, the cmdlet then throws one error that lists every failed group.
 
@@ -167,22 +167,32 @@ function New-EntraOpsServicePIMPolicy {
             }
 
             # Policy assignments of a newly created group appear with a delay after PIM onboarding
-            $assignmentState = @{ Assignment = $null }
+            $assignmentState = @{ Assignment = $null; LastNotFound = $null }
             try {
                 Write-Verbose "$logPrefix Looking up PIM Policies with Assignments"
                 $assignmentReady = Wait-EntraOpsServiceEMCondition -Activity "PIM policy assignment for $($group.DisplayName)" -MaxWaitSeconds 60 -logPrefix $logPrefix -Condition {
-                    $assignmentState.Assignment = Invoke-EntraOpsMsGraphQuery -Method GET -Uri "/v1.0/policies/roleManagementPolicyAssignments?`$filter=scopeId eq '$($group.Id)' and scopeType eq 'Group'" -OutputType PSObject -DisableCache -ThrowOnFailure
+                    try {
+                        $assignmentState.Assignment = Invoke-EntraOpsMsGraphQuery -Method GET -Uri "/v1.0/policies/roleManagementPolicyAssignments?`$filter=scopeId eq '$($group.Id)' and scopeType eq 'Group'" -OutputType PSObject -DisableCache -ThrowOnFailure -SuppressNotFoundWarning
+                    } catch {
+                        if ($_.Exception.Data['StatusCode'] -eq 404) {
+                            $assignmentState.LastNotFound = $_.Exception.Message
+                            return $false
+                        }
+                        throw
+                    }
                     $null -ne ($assignmentState.Assignment | Where-Object { $_.id -like "*member" })
                 }
             } catch {
-                Write-Warning "$logPrefix Failed to find PIM Policies with Assignments for group $($group.Id). Ensure the caller has RoleManagementPolicy.ReadWrite.Directory or RoleManagement.Read.Directory permission. Error: $_"
+                Write-Warning "$logPrefix Failed to find PIM Policies with Assignments for group $($group.Id). Error: $_"
                 $policyUpdateFailures.Add("$($group.Id): policy assignment lookup failed: $($_.Exception.Message)")
                 continue
             }
 
             if (-not $assignmentReady) {
-                Write-Warning "$logPrefix No member policy assignment found for group $($group.Id) before the wait timed out."
-                $policyUpdateFailures.Add("$($group.Id): no member policy assignment found")
+                $reason = 'no member policy assignment found before the wait timed out'
+                if ($assignmentState.LastNotFound) { $reason += ". Last 404: $($assignmentState.LastNotFound)" }
+                Write-Warning "$logPrefix Group $($group.Id): $reason"
+                $policyUpdateFailures.Add("$($group.Id): $reason")
                 continue
             }
             $groupPolicyAssignments += $assignmentState.Assignment
